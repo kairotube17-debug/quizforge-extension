@@ -9,7 +9,7 @@
   window.__quizForgeInjected = true;
 
   const TOOLBAR_ID = "quizforge-toolbar";
-  const parseQuizJson = globalThis.QuizForgeParser.parseQuizJson;
+  const { parseQuizJson, parseQuizJsonWithDiagnostic } = globalThis.QuizForgeParser;
   const SUBJECTS_STORAGE_KEY = "subjects";
   const SELECTED_SUBJECT_STORAGE_KEY = "lastSelectedSubjectId";
   let savedSubjects = [];
@@ -313,9 +313,9 @@ SELF-CHECK BEFORE OUTPUT
     });
 
     openLastBtn.addEventListener("click", async () => {
-      const latestQuiz = findLatestQuiz();
+      const { questions: latestQuiz, reason } = findLatestQuiz();
       if (!latestQuiz) {
-        setStatus("No valid quiz JSON found in recent model responses.", "qf-err");
+        setStatus(reason || "No valid quiz JSON found in recent model responses.", "qf-err");
         return;
       }
 
@@ -333,10 +333,10 @@ SELF-CHECK BEFORE OUTPUT
   }
 
   const MODEL_TURN_SELECTOR = "ms-chat-turn";
-  const FALLBACK_MODEL_TURN_SELECTOR = '[data-turn-role="model"]';
+  const FALLBACK_MODEL_TURN_SELECTOR = '[data-turn-role="model"], .model-prompt-container';
   const USER_TURN_SELECTOR = '[data-turn-role="user"], [data-message-author-role="user"], [data-role="user"]';
-  const EXCLUDED_TEXT_SELECTOR = 'ms-thought-chunk, button, [role="toolbar"], .line-number, [class*="line-number" i], [class*="gutter" i], [aria-hidden="true"]';
-  const ACTION_LABEL_RE = /copy|content_copy|thumb[_\s-]*(?:up|down)|thumbs?\s+(?:up|down)|good response|bad response/i;
+  const EXCLUDED_TEXT_SELECTOR = 'ms-thought-chunk, button, [role="toolbar"], .line-number, [class*="line-number" i], [class*="gutter" i]';
+  const ACTION_LABEL_RE = /edit|copy|content_copy|thumb[_\s-]*(?:up|down)|thumbs?\s+(?:up|down)|good response|bad response/i;
   const checkedTurnLengths = new WeakMap();
 
   function formatLaunchError(error) {
@@ -348,7 +348,7 @@ SELF-CHECK BEFORE OUTPUT
   }
 
   function isUserTurn(turn) {
-    if (!turn) return true;
+    if (!turn || turn.closest(`#${TOOLBAR_ID}`)) return true;
     if (turn.matches(USER_TURN_SELECTOR) || turn.closest(USER_TURN_SELECTOR)) return true;
     if (turn.querySelector('[data-turn-role="model"], .model-prompt-container')) return false;
     return Boolean(turn.querySelector(`${USER_TURN_SELECTOR}, .user-prompt-container`));
@@ -364,46 +364,101 @@ SELF-CHECK BEFORE OUTPUT
 
   function getCleanElementText(el) {
     if (!el) return "";
-    if (!el.querySelector(EXCLUDED_TEXT_SELECTOR)) {
+    if (!el.querySelector(EXCLUDED_TEXT_SELECTOR) && !el.querySelector(`#${TOOLBAR_ID}`)) {
       return el.textContent || "";
     }
     const clone = el.cloneNode(true);
-    clone.querySelectorAll(EXCLUDED_TEXT_SELECTOR).forEach((node) => node.remove());
+    clone.querySelectorAll(`${EXCLUDED_TEXT_SELECTOR}, #${TOOLBAR_ID}`).forEach((node) => node.remove());
     return clone.textContent || "";
   }
 
-  function extractQuizFromTurn(turn) {
-    if (!turn) return null;
+  function pickBetterDiagnostic(current, next) {
+    if (!next || next === "empty text") return current;
+    if (!current || current === "empty text" || current === 'no "[" array found') return next;
+    return current;
+  }
+
+  function extractQuizFromTurn(turn, options = {}) {
+    if (!turn) return { questions: null, reason: "empty turn" };
+    let bestReason = "";
+
+    const tryCandidate = (rawText) => {
+      const result = parseQuizJsonWithDiagnostic(rawText, options);
+      if (result.questions) return result.questions;
+      bestReason = pickBetterDiagnostic(bestReason, result.reason);
+      return null;
+    };
 
     // 1. Prefer code blocks (textContent works even in virtualized/offscreen containers)
     const codeBlocks = Array.from(
       turn.querySelectorAll("ms-code-block pre code, ms-code-block code, ms-code-block pre, pre code, pre")
     ).filter((el) => !el.closest("ms-thought-chunk"));
     for (let i = codeBlocks.length - 1; i >= 0; i -= 1) {
-      const parsed = parseQuizJson(getCleanElementText(codeBlocks[i]));
-      if (parsed) return parsed;
+      const questions = tryCandidate(getCleanElementText(codeBlocks[i]));
+      if (questions) return { questions, reason: null };
     }
 
-    // 2. Check text chunks excluding thinking blocks
-    const textChunks = Array.from(turn.querySelectorAll("ms-text-chunk"))
+    // 2. Check text/prompt chunks excluding thinking blocks
+    const textChunks = Array.from(turn.querySelectorAll("ms-text-chunk, ms-prompt-chunk"))
       .filter((el) => !el.closest("ms-thought-chunk"));
     for (let i = textChunks.length - 1; i >= 0; i -= 1) {
-      const parsed = parseQuizJson(getCleanElementText(textChunks[i]));
-      if (parsed) return parsed;
+      const questions = tryCandidate(getCleanElementText(textChunks[i]));
+      if (questions) return { questions, reason: null };
     }
 
     // 3. Fallback to full turn text (excluding thoughts/UI chrome), then innerText
-    return parseQuizJson(getCleanElementText(turn)) || parseQuizJson(turn.innerText || "");
+    const cleanQuestions = tryCandidate(getCleanElementText(turn));
+    if (cleanQuestions) return { questions: cleanQuestions, reason: null };
+
+    const innerQuestions = tryCandidate(turn.innerText || "");
+    if (innerQuestions) return { questions: innerQuestions, reason: null };
+
+    return { questions: null, reason: bestReason || 'no "[" array found' };
+  }
+
+  function isElementSkippableForFallback(el) {
+    if (!el || el.closest(`#${TOOLBAR_ID}`) || el.closest("ms-thought-chunk")) return true;
+    if (el.closest(`${USER_TURN_SELECTOR}, .user-prompt-container`)) return true;
+    if (el.tagName === "TEXTAREA" || el.isContentEditable) return true;
+    const rect = el.getBoundingClientRect();
+    return rect.width === 0 && rect.height === 0;
   }
 
   function findLatestQuiz() {
+    let bestReason = "";
     const turns = getModelTurns();
     const minIndex = Math.max(0, turns.length - 12);
     for (let index = turns.length - 1; index >= minIndex; index -= 1) {
-      const parsed = extractQuizFromTurn(turns[index]);
-      if (parsed) return parsed;
+      const result = extractQuizFromTurn(turns[index], { reverse: true });
+      if (result.questions) return { questions: result.questions, reason: null };
+      bestReason = pickBetterDiagnostic(bestReason, result.reason);
     }
-    return null;
+
+    // Fallback: scan visible code/text blocks bottom-to-top regardless of turn wrapper
+    const fallbackBlocks = Array.from(
+      document.querySelectorAll("pre, code, ms-code-block, ms-text-chunk, ms-prompt-chunk, .model-prompt-container")
+    ).filter((el) => !isElementSkippableForFallback(el));
+    for (let index = fallbackBlocks.length - 1; index >= 0; index -= 1) {
+      const result = parseQuizJsonWithDiagnostic(getCleanElementText(fallbackBlocks[index]), { reverse: true });
+      if (result.questions) return { questions: result.questions, reason: null };
+      bestReason = pickBetterDiagnostic(bestReason, result.reason);
+    }
+
+    // Final fallback: scan <main> from last balanced [...] backwards
+    const mainEl = document.querySelector("main");
+    if (mainEl) {
+      const result = parseQuizJsonWithDiagnostic(getCleanElementText(mainEl), { reverse: true });
+      if (result.questions) return { questions: result.questions, reason: null };
+      bestReason = pickBetterDiagnostic(bestReason, result.reason);
+    }
+
+    const scopeSummary = turns.length === 0
+      ? `0 model turns matched (${fallbackBlocks.length} blocks scanned)`
+      : `Checked ${turns.length - minIndex} model turn(s)`;
+    return {
+      questions: null,
+      reason: `${scopeSummary}: ${bestReason || 'no "[" array found'}.`
+    };
   }
 
   function findTurnActionRow(turn) {
@@ -437,7 +492,7 @@ SELF-CHECK BEFORE OUTPUT
     button.textContent = "Open in QuizForge";
     button.setAttribute("data-qf-injected", "true");
     button.addEventListener("click", async () => {
-      const latestQuestions = extractQuizFromTurn(turn) || questions;
+      const latestQuestions = extractQuizFromTurn(turn, { reverse: true }).questions || questions;
       button.disabled = true;
       button.textContent = "Opening...";
       try {
@@ -473,7 +528,7 @@ SELF-CHECK BEFORE OUTPUT
     if (textLength < 20 || checkedTurnLengths.get(turn) === textLength) return;
     checkedTurnLengths.set(turn, textLength);
 
-    const questions = extractQuizFromTurn(turn);
+    const { questions } = extractQuizFromTurn(turn, { reverse: true });
     if (questions) injectInlineLaunchButton(turn, questions);
   }
 
