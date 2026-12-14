@@ -3,11 +3,11 @@
   "short_name": "QuizForge",
   "start_url": "./quizforge.html",
   "scope": "./",
-  "display_override": ["fullscreen", "standalone"],
-  "display": "fullscreen",
+  "display_override": ["standalone"],
+  "display": "standalone",
   "orientation": "portrait",
   "background_color": "#131417",
-  "theme_color": "#131417",
+  "theme_color": "#1B1D22",
   "icons": [
     {
       "src": "./icons/icon-192.png",
