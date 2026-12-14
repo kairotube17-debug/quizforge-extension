@@ -61,6 +61,7 @@
     questionTypeBadge: document.getElementById("question-type-badge"),
     questionText: document.getElementById("question-text"),
     optionsContainer: document.getElementById("options-container"),
+    questionExplanation: document.getElementById("question-explanation"),
     prevQuestionBtn: document.getElementById("prev-question-btn"),
     nextQuestionBtn: document.getElementById("next-question-btn"),
 
@@ -86,7 +87,7 @@
     pendingSubjectSelect: document.getElementById("pending-subject-select"),
     pendingNewSubjectWrap: document.getElementById("pending-new-subject-wrap"),
     pendingNewSubjectInput: document.getElementById("pending-new-subject-input"),
-    pendingQuizTitle: document.getElementById("pending-quiz-title"),
+    pendingLectureNumber: document.getElementById("pending-lecture-number"),
     pendingQuizError: document.getElementById("pending-quiz-error"),
 
     modalPasteJson: document.getElementById("modal-paste-json"),
@@ -152,7 +153,8 @@
         if (!valid) continue;
         return parsed.map((item) => ({
           q: item.q.trim(),
-          o: item.o.map((opt) => opt.trim())
+          o: item.o.map((opt) => opt.trim()),
+          ...(typeof item.e === "string" ? { e: item.e.trim() } : {})
         }));
       } catch {
         // try next
@@ -187,6 +189,14 @@
     return new Promise((resolve) => {
       chrome.storage.local.remove(STORAGE_KEYS.PENDING_QUIZ, resolve);
     });
+  }
+
+  function createExplanationElement(text, className = "") {
+    if (typeof text !== "string" || !text.trim()) return null;
+    const explanation = document.createElement("div");
+    explanation.className = `question-explanation${className ? ` ${className}` : ""}`;
+    explanation.textContent = text.trim();
+    return explanation;
   }
 
   function applyTheme(theme) {
@@ -414,6 +424,7 @@
       const shuffledOptions = shuffleArray(item.o);
       return {
         q: item.q,
+        ...(typeof item.e === "string" ? { e: item.e } : {}),
         originalO: item.o,
         correctAnswer,
         options: shuffledOptions,
@@ -467,13 +478,15 @@
     els.segRemaining.style.width = `${(remainingCount / total) * 100}%`;
 
     // Question card
+    const answered = current.selectedAnswer !== null;
     els.questionTypeBadge.textContent =
       current.options.length === 2 ? "True / False" : "Multiple Choice";
     els.questionText.textContent = current.q;
+    els.questionExplanation.textContent = current.e || "";
+    els.questionExplanation.classList.toggle("hidden", !answered || typeof current.e !== "string" || !current.e.trim());
 
     els.optionsContainer.innerHTML = "";
     const letters = ["A", "B", "C", "D", "E", "F"];
-    const answered = current.selectedAnswer !== null;
 
     current.options.forEach((optText, optIdx) => {
       const btn = document.createElement("button");
@@ -529,13 +542,17 @@
 
       if (session.mode === "normal") {
         // Add missed questions to wrongBank, deduplicated by question text
-        const existingSet = new Set(subj.wrongBank.map((item) => item.q));
+        const existingByQuestion = new Map(subj.wrongBank.map((item) => [item.q, item]));
         let added = 0;
         for (const m of missedQuestions) {
-          if (!existingSet.has(m.q)) {
-            subj.wrongBank.push({ q: m.q, o: m.originalO });
-            existingSet.add(m.q);
+          const existing = existingByQuestion.get(m.q);
+          if (!existing) {
+            const wrongItem = { q: m.q, o: m.originalO, ...(typeof m.e === "string" ? { e: m.e } : {}) };
+            subj.wrongBank.push(wrongItem);
+            existingByQuestion.set(m.q, wrongItem);
             added++;
+          } else if (typeof m.e === "string" && typeof existing.e !== "string") {
+            existing.e = m.e;
           }
         }
         bankNote =
@@ -576,7 +593,11 @@
       startQuizSession({
         subjectId: session.subjectId,
         title: `${session.title} (Retry Wrong)`,
-        rawQuestions: missedQuestions.map((m) => ({ q: m.q, o: m.originalO })),
+        rawQuestions: missedQuestions.map((m) => ({
+          q: m.q,
+          o: m.originalO,
+          ...(typeof m.e === "string" ? { e: m.e } : {})
+        })),
         mode: "retry"
       });
     };
@@ -609,6 +630,8 @@
 
       ansWrap.append(yours, exact);
       card.append(qEl, ansWrap);
+      const explanation = createExplanationElement(m.e, "missed-explanation");
+      if (explanation) card.appendChild(explanation);
       els.missedList.appendChild(card);
     }
   }
@@ -627,7 +650,7 @@
 
     const count = state.pendingQuiz.questions.length;
     els.pendingQuizSummary.textContent = `Detected ${count} ${count === 1 ? "question" : "questions"} ready to import.`;
-    els.pendingQuizTitle.value = "";
+    els.pendingLectureNumber.value = "";
     els.pendingNewSubjectInput.value = "";
     els.pendingQuizError.classList.add("hidden");
 
@@ -648,11 +671,15 @@
       els.pendingSubjectSelect.value = "__new__";
       els.pendingNewSubjectWrap.classList.remove("hidden");
     } else {
-      els.pendingSubjectSelect.value = state.subjects[0].id;
+      const preferredSubjectId = state.pendingQuiz.preselectedSubjectId;
+      els.pendingSubjectSelect.value = state.subjects.some((subject) => subject.id === preferredSubjectId)
+        ? preferredSubjectId
+        : state.subjects[0].id;
       els.pendingNewSubjectWrap.classList.add("hidden");
     }
 
     openModal(els.modalPendingQuiz);
+    requestAnimationFrame(() => els.pendingLectureNumber.focus());
   }
 
   // Event Listeners
@@ -750,9 +777,10 @@
       }
 
       const questions = state.pendingQuiz.questions;
-      const customTitle = els.pendingQuizTitle.value.trim();
-      const quizTitle =
-        customTitle || `AI Studio Quiz #${targetSubject.quizzes.length + 1}`;
+      const lectureNumber = els.pendingLectureNumber.value.trim();
+      const quizTitle = lectureNumber
+        ? `Lecture ${lectureNumber}`
+        : `Lecture (${new Date().toLocaleDateString()})`;
 
       const newQuiz = {
         id: generateId("quiz"),

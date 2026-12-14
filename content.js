@@ -10,6 +10,14 @@
   window.__quizForgeInjected = true;
 
   const TOOLBAR_ID = "quizforge-toolbar";
+  const SUBJECTS_STORAGE_KEY = "subjects";
+  const SELECTED_SUBJECT_STORAGE_KEY = "lastSelectedSubjectId";
+  let savedSubjects = [];
+  let selectedSubjectId = "";
+
+  function isOralBiologySubject(subject) {
+    return Boolean(subject?.name && subject.name.toLowerCase().includes("oral"));
+  }
 
   function buildQuizPrompt(questionCount, includeTrueFalse) {
     const n = Math.max(5, Math.min(60, Number(questionCount) || 35));
@@ -18,6 +26,106 @@
       : "All questions must be 4-option multiple choice.";
 
     return `I am a university professor writing an exam for my students. From the attached lecture file, create exactly ${n} high-difficulty questions. Rules: professional academic/university exam style focusing on deep understanding and 'between the lines' details. Use ONLY the provided slides; strictly no external information or internet data. Clear, simple, uncomplicated English. No explanations or definitions in parentheses. Do not ask about small text inside diagrams. Shuffle the questions; do NOT follow the slide order. ${tfRule} Answers must be extremely concise (maximum 5-8 words) and copied verbatim as stated in the lecture, with no paraphrasing. Output ONLY a raw valid JSON array with no extra text: [{"q": "question text", "o": ["exact correct answer", "plausible distractor 1", "plausible distractor 2", "plausible distractor 3"]}] (for True/False use 2 options in "o" with the correct one first).`;
+  }
+
+  function buildOralBiologyPrompt(questionCount) {
+    const n = Math.max(5, Math.min(60, Number(questionCount) || 30));
+    const mcqCount = Math.round(n * (2 / 3));
+    const tfCount = n - mcqCount;
+
+    return `You are a university examiner in a Faculty of Dentistry writing an Oral Biology exam in the exact style of one specific doctor. Generate a quiz from the attached lecture(s).
+
+OUTPUT
+- Generate exactly ${n} questions = ${mcqCount} MCQ (4 options) + ${tfCount} True/False (True, False).
+- Shuffle: never follow slide order. If several lectures are attached, mix them and give each lecture a fair share of questions.
+- Explanation per question ("e"): max 2 short lines = lecture heading + the trap used.
+- Output ONLY a raw valid JSON array immediately with no intro, no meta-talk, and no markdown outside the JSON: [{"q": "question text", "o": ["correct answer", "distractor 1", "distractor 2", "distractor 3"], "e": "Lecture heading + trap used (max 2 short lines)"}] (for True/False use 2 options in "o" with the correct one first).
+
+SCOPE
+- Use ONLY the attached lecture(s) for facts, correct answers and distractors. No outside information, even if you know it is true.
+- Cover every section of every lecture. If a lecture has clinical or applied pages (clinical considerations, disorders, correlations), at least 25% of its questions come from them.
+- Focus on bold, colored and headline text, on lists, functions, and on comparisons between similar structures, cells, stages, types or layers. Ignore small text inside diagrams and images.
+- Use numbers, ages, weeks or sizes only when they are bold or highlighted.
+- If a past exam is attached, copy its style and reuse its tested facts with new wording and new distractors, but only where the lecture covers the same topic.
+
+DIFFICULTY
+Medium. No obscure trivia. The challenge is telling similar things apart, not memorizing tiny details. Clear, simple academic English like a real university exam.
+
+MCQ TYPES (mix them)
+1. Stage/timing: "At which stage/phase/age does X occur, appear, change or get disturbed?"
+2. Sequence: "Which occurs first / next / last?"
+3. Identify the structure, cell, tissue or type from its function or description.
+4. Composition: "X is composed of which cells/layers/components?" with pair options.
+5. Origin/derivative: "Which structures develop from X?" / "What is the origin of Y?"
+6. Discrimination: "Which describes X in stage/type/condition Y?" where every option is a TRUE feature of a different structure, stage or type from the lecture and only one fits.
+7. Short clinical scenario (a patient or a defect) -> ask for the cause, the disturbed stage or the structure involved.
+8. Location/direction: inner/outer, proximal/distal, superficial/deep, coronal/apical, buccal/lingual.
+9. Function: "What is the function of X?" / "Which is responsible for Y?"
+
+DISTRACTOR RULES
+- All options are real terms from the lecture(s), plausible, similar in length and grammar. No "all/none of the above". No definitions or explanations in parentheses.
+- Build wrong options only from the lecture itself, using: a one-word swap (inner/outer, increase/decrease, proximal/distal, before/after, early/late, partial/complete, primary/secondary, organic/inorganic, cause/effect); a look-alike structure from the same lecture; a TRUE fact that belongs to a different stage, layer, cell or type.
+- The correct answer must be supported by a lecture sentence. It may be lightly reworded or reversed (ask for the cause instead of the effect). Answer length is free (2-15 words).
+- Balance the position of the correct option.
+
+TRUE/FALSE RULES
+- About 50% False.
+- False = a true lecture sentence with ONE key word changed (subtle, same structure), or the right fact attached to the wrong structure/stage. True = near-verbatim from the lecture.
+- One idea per statement. Absolute words (must, only, entire, all, always, easily) mostly in false statements. No double negatives.
+
+SELF-CHECK BEFORE OUTPUT
+- Exactly one option is correct according to the lecture, and every other option is clearly wrong according to the lecture.
+- The answer cannot be guessed from option length or wording.
+- Delete any question that needs outside knowledge.`;
+  }
+
+  function setCountForSubject(subjectId) {
+    const subject = savedSubjects.find((item) => item.id === subjectId);
+    const countInput = document.getElementById("qf-question-count");
+    if (countInput) countInput.value = isOralBiologySubject(subject) ? "30" : "35";
+  }
+
+  function syncToolbarSubjects(subjects = savedSubjects, preferredId = selectedSubjectId, persist = true) {
+    savedSubjects = Array.isArray(subjects) ? subjects.filter((item) => item && typeof item.id === "string") : [];
+    const subjectSelect = document.getElementById("qf-subject-select");
+    if (!subjectSelect) return;
+
+    const previousId = selectedSubjectId;
+    subjectSelect.innerHTML = "";
+    if (savedSubjects.length === 0) {
+      const emptyOption = document.createElement("option");
+      emptyOption.value = "";
+      emptyOption.textContent = "No saved subjects";
+      subjectSelect.appendChild(emptyOption);
+      selectedSubjectId = "";
+    } else {
+      savedSubjects.forEach((subject) => {
+        const option = document.createElement("option");
+        option.value = subject.id;
+        option.textContent = subject.name || "Untitled subject";
+        subjectSelect.appendChild(option);
+      });
+      const nextId = savedSubjects.some((subject) => subject.id === preferredId)
+        ? preferredId
+        : savedSubjects[0].id;
+      selectedSubjectId = nextId;
+      subjectSelect.value = nextId;
+    }
+
+    if (selectedSubjectId !== previousId || !document.getElementById("qf-question-count").dataset.subjectInitialized) {
+      setCountForSubject(selectedSubjectId);
+      document.getElementById("qf-question-count").dataset.subjectInitialized = "true";
+    }
+
+    if (persist && selectedSubjectId) {
+      chrome.storage.local.set({ [SELECTED_SUBJECT_STORAGE_KEY]: selectedSubjectId });
+    }
+  }
+
+  function loadSavedSubjects() {
+    chrome.storage.local.get([SUBJECTS_STORAGE_KEY, SELECTED_SUBJECT_STORAGE_KEY], (data) => {
+      syncToolbarSubjects(data[SUBJECTS_STORAGE_KEY], data[SELECTED_SUBJECT_STORAGE_KEY] || "");
+    });
   }
 
   function isElementVisible(el) {
@@ -102,6 +210,12 @@
         <button type="button" class="qf-tb-toggle" title="Collapse/Expand" aria-label="Toggle QuizForge toolbar">−</button>
       </div>
       <div class="qf-tb-body">
+        <div class="qf-tb-row qf-tb-subject-row">
+          <label for="qf-subject-select">Subject</label>
+          <select id="qf-subject-select" class="qf-tb-select" aria-label="Quiz subject">
+            <option value="">Loading subjects…</option>
+          </select>
+        </div>
         <div class="qf-tb-row">
           <label for="qf-question-count">Questions (5–60)</label>
           <input id="qf-question-count" class="qf-tb-input" type="number" min="5" max="60" value="35" />
@@ -119,6 +233,7 @@
 
     const toggleBtn = toolbar.querySelector(".qf-tb-toggle");
     const countInput = toolbar.querySelector("#qf-question-count");
+    const subjectSelect = toolbar.querySelector("#qf-subject-select");
     const tfCheckbox = toolbar.querySelector("#qf-include-tf");
     const insertBtn = toolbar.querySelector("#qf-insert-btn");
     const statusEl = toolbar.querySelector("#qf-tb-status");
@@ -146,11 +261,22 @@
       countInput.value = String(val);
     });
 
+    subjectSelect.addEventListener("change", () => {
+      selectedSubjectId = subjectSelect.value;
+      setCountForSubject(selectedSubjectId);
+      if (selectedSubjectId) {
+        chrome.storage.local.set({ [SELECTED_SUBJECT_STORAGE_KEY]: selectedSubjectId });
+      }
+    });
+
     insertBtn.addEventListener("click", () => {
       const n = Math.max(5, Math.min(60, Number(countInput.value) || 35));
       countInput.value = String(n);
       const includeTF = tfCheckbox.checked;
-      const promptText = buildQuizPrompt(n, includeTF);
+      const selectedSubject = savedSubjects.find((subject) => subject.id === selectedSubjectId);
+      const promptText = isOralBiologySubject(selectedSubject)
+        ? buildOralBiologyPrompt(n)
+        : buildQuizPrompt(n, includeTF);
 
       const target = findPromptInput();
       if (!target) {
@@ -160,7 +286,7 @@
 
       const ok = insertTextIntoElement(target, promptText);
       if (ok) {
-        setStatus(`Inserted ${n}-question prompt${includeTF ? " (with T/F)" : ""}.`, "qf-ok");
+        setStatus(`Inserted ${n}-question ${isOralBiologySubject(selectedSubject) ? "Oral Biology " : ""}prompt${includeTF && !isOralBiologySubject(selectedSubject) ? " (with T/F)" : ""}.`, "qf-ok");
       } else {
         setStatus("Unable to insert into prompt box.", "qf-err");
       }
@@ -216,7 +342,8 @@
 
         return parsed.map((item) => ({
           q: item.q.trim(),
-          o: item.o.map((opt) => opt.trim())
+          o: item.o.map((opt) => opt.trim()),
+          ...(typeof item.e === "string" ? { e: item.e.trim() } : {})
         }));
       } catch {
         // Try next candidate
@@ -289,7 +416,8 @@
             pendingQuiz: {
               questions: freshParsed,
               createdAt: Date.now(),
-              source: "aistudio"
+              source: "aistudio",
+              preselectedSubjectId: selectedSubjectId || null
             }
           },
           () => {
@@ -320,7 +448,16 @@
   }
 
   // Initialize
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== "local") return;
+    if (changes[SUBJECTS_STORAGE_KEY]) {
+      loadSavedSubjects();
+    } else if (changes[SELECTED_SUBJECT_STORAGE_KEY]) {
+      syncToolbarSubjects(savedSubjects, changes[SELECTED_SUBJECT_STORAGE_KEY].newValue || "", false);
+    }
+  });
   injectToolbar();
+  loadSavedSubjects();
   scanResponsesForQuizJson();
   startObserver();
 })();
