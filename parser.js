@@ -52,7 +52,11 @@
 
   function parseQuizJson(rawText) {
     if (typeof rawText !== "string" || !rawText.trim()) return null;
-    const text = rawText.replace(/```(?:json)?\s*/gi, "").replace(/```/g, "");
+    const text = rawText
+      .replace(/[\u200B-\u200D\uFEFF]/g, "")
+      .replace(/\u00A0/g, " ")
+      .replace(/```(?:json)?\s*/gi, "")
+      .replace(/```/g, "");
 
     for (let start = text.indexOf("["); start !== -1; start = text.indexOf("[", start + 1)) {
       const end = findArrayEnd(text, start);
@@ -73,7 +77,7 @@
             ) return false;
             if (!Array.isArray(item.o) || item.o.length < 2) return false;
             if (!item.o.every((option) => typeof option === "string" && option.trim())) return false;
-            if (item.e !== undefined && typeof item.e !== "string") return false;
+            if (item.e !== undefined && item.e !== null && typeof item.e !== "string") return false;
             const options = item.o.map((option) => option.trim().toLowerCase());
             return new Set(options).size === options.length;
           });
@@ -82,7 +86,7 @@
           return parsed.map((item) => ({
             q: item.q.trim(),
             o: item.o.map((option) => option.trim()),
-            ...(typeof item.e === "string" ? { e: item.e.trim() } : {}),
+            ...(typeof item.e === "string" && item.e.trim() ? { e: item.e.trim() } : {}),
             ...(Object.prototype.hasOwnProperty.call(item, "t") ? { t: item.t } : {})
           }));
         } catch {

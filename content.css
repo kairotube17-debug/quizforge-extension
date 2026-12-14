@@ -1,4 +1,4 @@
-/* Floating controls injected into Google AI Studio */
+/* Floating controls & inline launch button injected into Google AI Studio */
 #quizforge-toolbar {
   position: fixed;
   top: 72px;
@@ -6,69 +6,194 @@
   z-index: 2147483640;
   width: 290px;
   overflow: hidden;
-  border: 1px solid #3c4047;
-  border-radius: 12px;
-  background: #202124;
-  color: #e8eaed;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
-  font-family: Roboto, Arial, sans-serif;
+  border: 1px solid #2e323b;
+  border-radius: 16px;
+  background: #131417;
+  color: #ffffff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  font-family: Inter, Roboto, Arial, sans-serif;
   transition: width 160ms ease;
 }
 #quizforge-toolbar.qf-collapsed { width: auto; }
-.qf-tb-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-bottom: 1px solid #3c4047; background: #292a2d; user-select: none; }
+
+.qf-tb-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #2e323b;
+  background: #1b1d22;
+  user-select: none;
+}
 #quizforge-toolbar.qf-collapsed .qf-tb-header { border-bottom: 0; }
-.qf-tb-brand { display: flex; align-items: center; gap: 8px; color: #e8eaed; font-size: 13px; font-weight: 600; }
-.qf-tb-dot { width: 8px; height: 8px; border: 1px solid #9aa0a6; border-radius: 50%; background: #9aa0a6; }
-.qf-tb-toggle { display: inline-flex; width: 25px; height: 25px; align-items: center; justify-content: center; border: 1px solid #5f6368; border-radius: 6px; background: #303134; color: #e8eaed; font-size: 15px; line-height: 1; cursor: pointer; }
-.qf-tb-toggle:hover { background: #3c4043; }
-.qf-tb-body { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+
+.qf-tb-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.qf-tb-dot {
+  width: 8px;
+  height: 8px;
+  border: 1px solid #0099ff;
+  border-radius: 50%;
+  background: #0099ff;
+}
+.qf-tb-toggle {
+  display: inline-flex;
+  width: 25px;
+  height: 25px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #2e323b;
+  border-radius: 6px;
+  background: #24272e;
+  color: #ffffff;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+.qf-tb-toggle:hover { background: #30343d; }
+
+.qf-tb-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
 #quizforge-toolbar.qf-collapsed .qf-tb-body { display: none; }
-.qf-tb-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #bdc1c6; font-size: 12px; }
-.qf-tb-input { width: 68px; padding: 6px 8px; border: 1px solid #5f6368; border-radius: 6px; background: #17181a; color: #e8eaed; font-size: 13px; font-weight: 600; text-align: center; outline: none; }
-.qf-tb-select { width: 158px; min-width: 0; padding: 6px 26px 6px 9px; border: 1px solid #5f6368; border-radius: 6px; background: #17181a; color: #e8eaed; font: inherit; font-size: 12px; outline: none; }
-.qf-tb-input:focus, .qf-tb-select:focus { border-color: #8ab4f8; outline: 2px solid rgba(138, 180, 248, 0.2); }
-.qf-tb-check-label { display: flex; align-items: center; gap: 8px; color: #bdc1c6; font-size: 12px; cursor: pointer; user-select: none; }
-.qf-tb-check-label input[type="checkbox"] { width: 15px; height: 15px; accent-color: #8ab4f8; cursor: pointer; }
-.qf-tb-btn, .qf-launch-btn { border: 1px solid #5f6368; border-radius: 7px; background: #303134; color: #e8eaed; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color 120ms ease; }
+
+.qf-tb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: #ffffff;
+  font-size: 12px;
+}
+.qf-tb-input,
+.qf-tb-select {
+  min-height: 36px;
+  border: 1px solid #2e323b;
+  border-radius: 8px;
+  background: #1b1d22;
+  color: #ffffff;
+  outline: none;
+}
+.qf-tb-input {
+  width: 68px;
+  padding: 6px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+.qf-tb-select {
+  width: 158px;
+  min-width: 0;
+  padding: 6px 26px 6px 9px;
+  font: inherit;
+  font-size: 12px;
+}
+.qf-tb-input:focus,
+.qf-tb-select:focus {
+  border-color: #0099ff;
+  outline: 2px solid rgba(0, 153, 255, 0.25);
+}
+
+.qf-tb-check-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #ffffff;
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.qf-tb-check-label input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: #0099ff;
+  cursor: pointer;
+}
+
+.qf-tb-btn,
+.qf-launch-btn {
+  min-height: 40px;
+  border: 1px solid #0099ff;
+  border-radius: 8px;
+  background: #0099ff;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
 .qf-tb-btn { width: 100%; padding: 9px 12px; }
-.qf-tb-btn-secondary { background: #24272e; border-color: #3a3f49; color: #e8eaed; }
-.qf-tb-btn-secondary:hover { background: #30343d; }
-.qf-tb-btn:hover, .qf-launch-btn:hover { background: #3c4043; }
-.qf-tb-status { min-height: 16px; color: #9aa0a6; font-size: 11px; line-height: 1.35; }
-.qf-tb-status.qf-ok, .qf-tb-status.qf-err { color: #bdc1c6; }
-.qf-launch-wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 10px 12px; border: 1px solid #3c4047; border-radius: 9px; background: #202124; color: #e8eaed; font-family: Roboto, Arial, sans-serif; }
-.qf-launch-meta { color: #bdc1c6; font-size: 12px; font-weight: 500; }
-.qf-launch-btn { flex-shrink: 0; padding: 8px 12px; white-space: nowrap; }
+.qf-tb-btn:hover,
+.qf-launch-btn:hover { background: #28a8ff; }
+.qf-tb-btn:disabled,
+.qf-launch-btn:disabled { opacity: 0.65; cursor: wait; }
+
+.qf-tb-btn-secondary {
+  background: #1b1d22;
+  border-color: #2e323b;
+  color: #ffffff;
+}
+.qf-tb-btn-secondary:hover { background: #24272e; }
+
+.qf-tb-status {
+  min-height: 16px;
+  color: #8e8e93;
+  font-size: 11px;
+  line-height: 1.35;
+}
+.qf-tb-status.qf-ok { color: #34d399; }
+.qf-tb-status.qf-err { color: #f87171; }
+
+.qf-launch-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid #2e323b;
+  border-radius: 10px;
+  background: #131417;
+  color: #ffffff;
+  font-family: Inter, Roboto, Arial, sans-serif;
+}
+.qf-launch-btn {
+  flex-shrink: 0;
+  padding: 8px 12px;
+  white-space: nowrap;
+}
+.qf-launch-inline {
+  display: inline-flex;
+  width: auto;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  margin-left: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+#quizforge-toolbar button:focus-visible,
+#quizforge-toolbar input:focus-visible,
+#quizforge-toolbar select:focus-visible,
+.qf-launch-btn:focus-visible {
+  outline: 2px solid #0099ff;
+  outline-offset: 2px;
+}
 
 @media (max-width: 520px) {
   #quizforge-toolbar { top: 58px; right: 10px; width: min(290px, calc(100vw - 20px)); }
   .qf-launch-wrap { align-items: flex-start; flex-direction: column; }
-  .qf-launch-btn { width: 100%; min-height: 40px; }
+  .qf-launch-btn:not(.qf-launch-inline) { width: 100%; min-height: 40px; }
 }
-
-/* Redesign layer */
-#quizforge-toolbar{border-color:#3a3762;border-radius:16px;background:#1f1d3a;color:#eeedf8}
-.qf-tb-header{background:#292749;border-color:#3a3762}
-.qf-tb-dot{border-color:#9d92ff;background:#9d92ff}
-.qf-tb-input,.qf-tb-select{min-height:36px;background:#15142b;border-color:#56528a;color:#eeedf8}
-.qf-tb-btn,.qf-launch-btn{min-height:40px;border-color:#9d92ff;background:#9d92ff;color:#14132a}
-.qf-tb-btn:hover,.qf-launch-btn:hover{background:#b3aaff}
-.qf-tb-status.qf-ok{color:#48d3a0}.qf-tb-status.qf-err{color:#ff7d86}
-.qf-launch-wrap{background:#1f1d3a;border-color:#3a3762;color:#eeedf8}
-#quizforge-toolbar button:focus-visible,#quizforge-toolbar input:focus-visible,.qf-launch-btn:focus-visible{outline:2px solid #f27db0;outline-offset:2px}
-
-#quizforge-toolbar,.qf-launch-wrap{background:#1B1D22;border-color:#2E323B;color:#FFFFFF}
-.qf-tb-header{background:#1B1D22;border-color:#2E323B}
-.qf-tb-brand,.qf-tb-row,.qf-tb-check-label{color:#FFFFFF}
-.qf-tb-dot{background:#0099FF;border-color:#0099FF}
-.qf-tb-input,.qf-tb-select{background:#24272E;border-color:#2E323B;color:#FFFFFF}
-.qf-tb-input:focus,.qf-tb-select:focus{border-color:#0099FF;outline-color:#0099FF}
-.qf-tb-check-label input[type="checkbox"]{accent-color:#0099FF}
-.qf-tb-btn,.qf-launch-btn{background:#0099FF;border-color:#0099FF;color:#FFFFFF}
-.qf-tb-btn:hover,.qf-launch-btn:hover{background:#28A8FF}
-.qf-tb-btn-secondary{background:#24272E;border-color:#3A3F49;color:#FFFFFF}
-.qf-tb-btn-secondary:hover{background:#30343D}
-.qf-tb-status,.qf-tb-status.qf-ok,.qf-tb-status.qf-err,.qf-launch-meta{color:#8E8E93}
-#quizforge-toolbar button:focus-visible,#quizforge-toolbar input:focus-visible,.qf-launch-btn:focus-visible{outline:2px solid #0099FF;outline-offset:2px}
-
-.qf-launch-inline { display: inline-flex; width: auto; min-height: 32px; align-items: center; justify-content: center; margin-left: 6px; padding: 6px 10px; font-size: 12px; line-height: 1.2; }

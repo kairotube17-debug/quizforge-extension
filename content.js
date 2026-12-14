@@ -14,6 +14,7 @@
   const SELECTED_SUBJECT_STORAGE_KEY = "lastSelectedSubjectId";
   let savedSubjects = [];
   let selectedSubjectId = "";
+  let setToolbarStatus = () => {};
 
   function storageSet(values) {
     return new Promise((resolve, reject) => {
@@ -270,6 +271,7 @@ SELF-CHECK BEFORE OUTPUT
         }, 4000);
       }
     }
+    setToolbarStatus = setStatus;
 
     toggleBtn.addEventListener("click", () => {
       const collapsed = toolbar.classList.toggle("qf-collapsed");
@@ -313,45 +315,109 @@ SELF-CHECK BEFORE OUTPUT
     openLastBtn.addEventListener("click", async () => {
       const latestQuiz = findLatestQuiz();
       if (!latestQuiz) {
-        setStatus("No valid quiz JSON found in this chat.", "qf-err");
+        setStatus("No valid quiz JSON found in recent model responses.", "qf-err");
         return;
       }
 
+      openLastBtn.disabled = true;
       try {
         await saveAndOpenQuiz(latestQuiz);
         setStatus(`Opening quiz with ${latestQuiz.length} questions.`, "qf-ok");
       } catch (error) {
         console.error("Unable to open the latest QuizForge quiz:", error);
-        setStatus("Unable to open the quiz. Please try again.", "qf-err");
+        setStatus(formatLaunchError(error), "qf-err");
+      } finally {
+        openLastBtn.disabled = false;
       }
     });
   }
 
+  const MODEL_TURN_SELECTOR = "ms-chat-turn";
+  const FALLBACK_MODEL_TURN_SELECTOR = '[data-turn-role="model"]';
+  const USER_TURN_SELECTOR = '[data-turn-role="user"], [data-message-author-role="user"], [data-role="user"]';
+  const EXCLUDED_TEXT_SELECTOR = 'ms-thought-chunk, button, [role="toolbar"], .line-number, [class*="line-number" i], [class*="gutter" i], [aria-hidden="true"]';
+  const ACTION_LABEL_RE = /copy|content_copy|thumb[_\s-]*(?:up|down)|thumbs?\s+(?:up|down)|good response|bad response/i;
+  const checkedTurnLengths = new WeakMap();
+
+  function formatLaunchError(error) {
+    const message = error?.message || "";
+    if (/context invalidated/i.test(message)) {
+      return "Extension updated. Refresh this tab and try again.";
+    }
+    return message ? `Unable to open quiz: ${message}` : "Unable to open the quiz. Please try again.";
+  }
+
+  function isUserTurn(turn) {
+    if (!turn) return true;
+    if (turn.matches(USER_TURN_SELECTOR) || turn.closest(USER_TURN_SELECTOR)) return true;
+    if (turn.querySelector('[data-turn-role="model"], .model-prompt-container')) return false;
+    return Boolean(turn.querySelector(`${USER_TURN_SELECTOR}, .user-prompt-container`));
+  }
+
+  function getModelTurns() {
+    const primary = Array.from(document.querySelectorAll(MODEL_TURN_SELECTOR));
+    const candidates = primary.length > 0
+      ? primary
+      : Array.from(document.querySelectorAll(FALLBACK_MODEL_TURN_SELECTOR));
+    return candidates.filter((turn) => !isUserTurn(turn));
+  }
+
+  function getCleanElementText(el) {
+    if (!el) return "";
+    if (!el.querySelector(EXCLUDED_TEXT_SELECTOR)) {
+      return el.textContent || "";
+    }
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll(EXCLUDED_TEXT_SELECTOR).forEach((node) => node.remove());
+    return clone.textContent || "";
+  }
+
+  function extractQuizFromTurn(turn) {
+    if (!turn) return null;
+
+    // 1. Prefer code blocks (textContent works even in virtualized/offscreen containers)
+    const codeBlocks = Array.from(
+      turn.querySelectorAll("ms-code-block pre code, ms-code-block code, ms-code-block pre, pre code, pre")
+    ).filter((el) => !el.closest("ms-thought-chunk"));
+    for (let i = codeBlocks.length - 1; i >= 0; i -= 1) {
+      const parsed = parseQuizJson(getCleanElementText(codeBlocks[i]));
+      if (parsed) return parsed;
+    }
+
+    // 2. Check text chunks excluding thinking blocks
+    const textChunks = Array.from(turn.querySelectorAll("ms-text-chunk"))
+      .filter((el) => !el.closest("ms-thought-chunk"));
+    for (let i = textChunks.length - 1; i >= 0; i -= 1) {
+      const parsed = parseQuizJson(getCleanElementText(textChunks[i]));
+      if (parsed) return parsed;
+    }
+
+    // 3. Fallback to full turn text (excluding thoughts/UI chrome), then innerText
+    return parseQuizJson(getCleanElementText(turn)) || parseQuizJson(turn.innerText || "");
+  }
+
   function findLatestQuiz() {
-    const turns = document.querySelectorAll('ms-chat-turn, [data-turn-role="model"]');
-    const firstRecentIndex = Math.max(0, turns.length - 3);
-    for (let index = turns.length - 1; index >= firstRecentIndex; index -= 1) {
-      const text = turns[index].innerText || "";
-      const parsed = parseQuizJson(text);
+    const turns = getModelTurns();
+    const minIndex = Math.max(0, turns.length - 12);
+    for (let index = turns.length - 1; index >= minIndex; index -= 1) {
+      const parsed = extractQuizFromTurn(turns[index]);
       if (parsed) return parsed;
     }
     return null;
   }
 
-  const MODEL_TURN_SELECTOR = 'ms-chat-turn, [data-turn-role="model"]';
-  const ACTION_LABEL_RE = /copy|content_copy|thumb[_\s-]*(?:up|down)|thumbs?\s+(?:up|down)|good response|bad response/i;
-
   function findTurnActionRow(turn) {
-    const buttons = Array.from(turn.querySelectorAll('button, [role="button"]'));
+    const buttons = Array.from(turn.querySelectorAll('button, [role="button"]'))
+      .filter((button) => !button.closest("ms-code-block"));
     const actionButtons = buttons.filter((button) => ACTION_LABEL_RE.test([
       button.getAttribute("aria-label") || "",
       button.getAttribute("title") || "",
-      button.innerText || button.textContent || ""
+      button.textContent || ""
     ].join(" ")));
     if (actionButtons.length === 0) return null;
 
     const markedRows = Array.from(turn.querySelectorAll('[role="toolbar"], [class*="action" i], [class*="toolbar" i]'))
-      .filter((row) => !row.matches('button, [role="button"]') && actionButtons.some((button) => row.contains(button)));
+      .filter((row) => !row.matches('button, [role="button"]') && !row.closest("ms-code-block") && actionButtons.some((button) => row.contains(button)));
     if (markedRows.length > 0) return markedRows[markedRows.length - 1];
 
     let row = actionButtons[0].parentElement;
@@ -370,11 +436,20 @@ SELF-CHECK BEFORE OUTPUT
     button.className = "qf-launch-btn qf-launch-inline";
     button.textContent = "Open in QuizForge";
     button.setAttribute("data-qf-injected", "true");
-    button.addEventListener("click", () => {
-      const latestQuestions = parseQuizJson(turn.innerText || "") || questions;
-      saveAndOpenQuiz(latestQuestions).catch((error) => {
+    button.addEventListener("click", async () => {
+      const latestQuestions = extractQuizFromTurn(turn) || questions;
+      button.disabled = true;
+      button.textContent = "Opening...";
+      try {
+        await saveAndOpenQuiz(latestQuestions);
+        setToolbarStatus(`Opening quiz with ${latestQuestions.length} questions.`, "qf-ok");
+      } catch (error) {
         console.error("Unable to save pending QuizForge quiz:", error);
-      });
+        setToolbarStatus(formatLaunchError(error), "qf-err");
+      } finally {
+        button.disabled = false;
+        button.textContent = "Open in QuizForge";
+      }
     });
 
     const actionRow = findTurnActionRow(turn);
@@ -390,32 +465,61 @@ SELF-CHECK BEFORE OUTPUT
     turn.appendChild(wrapper);
   }
 
-  function setupInlineHoverInjection() {
-    let pendingTurn = null;
-    let debounceTimer = null;
+  function tryInjectTurnButton(turn) {
+    if (!turn || !turn.isConnected || isUserTurn(turn)) return;
+    if (turn.querySelector('[data-qf-injected="true"]')) return;
 
+    const textLength = (turn.textContent || "").length;
+    if (textLength < 20 || checkedTurnLengths.get(turn) === textLength) return;
+    checkedTurnLengths.set(turn, textLength);
+
+    const questions = extractQuizFromTurn(turn);
+    if (questions) injectInlineLaunchButton(turn, questions);
+  }
+
+  function scanRecentTurns(limit = 4) {
+    const turns = getModelTurns();
+    const start = Math.max(0, turns.length - limit);
+    for (let index = turns.length - 1; index >= start; index -= 1) {
+      tryInjectTurnButton(turns[index]);
+    }
+  }
+
+  function setupInlineButtonInjection() {
+    scanRecentTurns(6);
+
+    let mutationTimer = null;
+    const observer = new MutationObserver(() => {
+      if (mutationTimer) return;
+      mutationTimer = setTimeout(() => {
+        mutationTimer = null;
+        scanRecentTurns(4);
+      }, 350);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    let pendingTurn = null;
+    let hoverTimer = null;
     document.body.addEventListener("mouseover", (event) => {
       const target = event.target instanceof Element ? event.target : null;
-      const turn = target?.closest(MODEL_TURN_SELECTOR);
-      if (!turn || turn.dataset.qfChecked === "true" || pendingTurn === turn) return;
-      if (turn.closest('[data-turn-role="user"], [data-message-author-role="user"], [data-role="user"]')) return;
+      const turn = target?.closest(`${MODEL_TURN_SELECTOR}, ${FALLBACK_MODEL_TURN_SELECTOR}`);
+      if (!turn || isUserTurn(turn) || turn.querySelector('[data-qf-injected="true"]') || pendingTurn === turn) return;
 
       pendingTurn = turn;
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
+      if (hoverTimer) clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(() => {
         const turnToCheck = pendingTurn;
         pendingTurn = null;
-        debounceTimer = null;
-        if (!turnToCheck?.isConnected || turnToCheck.dataset.qfChecked === "true") return;
-
-        turnToCheck.dataset.qfChecked = "true";
-        const questions = parseQuizJson(turnToCheck.innerText || "");
-        if (questions) injectInlineLaunchButton(turnToCheck, questions);
-      }, 150);
+        hoverTimer = null;
+        tryInjectTurnButton(turnToCheck);
+      }, 100);
     }, { passive: true });
   }
 
   function saveAndOpenQuiz(questions) {
+    if (!chrome?.runtime?.id) {
+      return Promise.reject(new Error("Extension context invalidated."));
+    }
     return storageSet({
       pendingQuiz: {
         questions,
@@ -424,10 +528,11 @@ SELF-CHECK BEFORE OUTPUT
         preselectedSubjectId: selectedSubjectId || null
       }
     }).then(() => new Promise((resolve, reject) => {
-      chrome.runtime.sendMessage({ type: "OPEN_QUIZFORGE" }, () => {
+      chrome.runtime.sendMessage({ type: "OPEN_QUIZFORGE" }, (response) => {
         const error = chrome.runtime.lastError;
         if (error) reject(new Error(error.message));
-        else resolve();
+        else if (response && response.ok === false) reject(new Error(response.error || "Unable to open QuizForge tab."));
+        else resolve(response);
       });
     }));
   }
@@ -443,5 +548,5 @@ SELF-CHECK BEFORE OUTPUT
   });
   injectToolbar();
   loadSavedSubjects();
-  setupInlineHoverInjection();
+  setupInlineButtonInjection();
 })();
