@@ -70,3 +70,5 @@
 .qf-tb-btn-secondary:hover{background:#30343D}
 .qf-tb-status,.qf-tb-status.qf-ok,.qf-tb-status.qf-err,.qf-launch-meta{color:#8E8E93}
 #quizforge-toolbar button:focus-visible,#quizforge-toolbar input:focus-visible,.qf-launch-btn:focus-visible{outline:2px solid #0099FF;outline-offset:2px}
+
+.qf-launch-inline { display: inline-flex; width: auto; min-height: 32px; align-items: center; justify-content: center; margin-left: 6px; padding: 6px 10px; font-size: 12px; line-height: 1.2; }

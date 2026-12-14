@@ -328,89 +328,159 @@ SELF-CHECK BEFORE OUTPUT
     });
   }
 
-  const TURN_SELECTORS = [
-    'ms-chat-turn[data-turn-role="model"]',
-    '[data-turn-role="model"]',
-    '[data-message-author-role="assistant"]',
-    '[data-role="assistant"]',
-    ".model-prompt-container",
-    'ms-chat-turn',
-    'ms-cmark-node'
-  ].join(",");
+  const TURN_SELECTORS = 'ms-chat-turn, [data-turn-role], .chat-turn-container, [data-message-author-role="assistant"], [data-role="assistant"], .model-prompt-container, ms-cmark-node';
+  const ACTION_CONTROL_RE = /copy|content_copy|thumb[_\s-]*up|thumb[_\s-]*down|thumbs?\s+(?:up|down)|good response|bad response|upvote|downvote|like|dislike/i;
+  const USER_PROMPT_RE = /(?:You are a university professor\b|I am a university professor writing an exam\b|You are a university examiner in a Faculty of Dentistry\b|Generate exactly\s+\d+\s+high-difficulty questions\b|Generate a quiz from (?:the )?attached lecture)/i;
+  const INJECTED_SELECTOR = '[data-qf-injected="true"]';
 
-  const ACTION_BUTTON_RE = /copy|thumb|upvote|downvote|like|dislike/i;
-  const USER_PROMPT_RE = /(?:I am a university professor writing an exam|You are a university examiner in a Faculty of Dentistry|Output ONLY a raw valid JSON array)/i;
+  function getComposedParent(node) {
+    if (node?.parentElement) return node.parentElement;
+    const root = node?.getRootNode?.();
+    return root?.host || null;
+  }
 
-  function isUserTurn(el) {
-    if (!el) return true;
-    if (el.closest([
-      '[data-turn-role="user"]',
-      '[data-message-author-role="user"]',
-      '[data-role="user"]',
-      ".user-prompt-container",
-      "textarea",
-      '[contenteditable="true"]',
-      `#${TOOLBAR_ID}`
-    ].join(","))) return true;
+  function composedClosest(node, selector) {
+    for (let current = node?.nodeType === Node.ELEMENT_NODE ? node : getComposedParent(node); current; current = getComposedParent(current)) {
+      if (current.matches?.(selector)) return current;
+    }
+    return null;
+  }
 
-    const role = `${el.getAttribute("data-turn-role") || ""} ${el.getAttribute("data-message-author-role") || ""} ${el.getAttribute("data-role") || ""}`;
-    if (/\buser\b/i.test(role)) return true;
+  function queryAllDeep(root, selector) {
+    const matches = [];
+    const seen = new Set();
+    const visit = (node) => {
+      if (node?.nodeType === Node.ELEMENT_NODE && node.matches(selector) && !seen.has(node)) {
+        seen.add(node);
+        matches.push(node);
+      }
+      if (node?.nodeType === Node.ELEMENT_NODE && node.shadowRoot) visit(node.shadowRoot);
+      for (const child of node?.childNodes || []) visit(child);
+    };
+    visit(root);
+    return matches;
+  }
 
-    const userAvatar = el.querySelector('[aria-label*="user avatar" i], img[alt*="user avatar" i], [data-testid*="user-avatar" i]');
-    if (userAvatar) return true;
+  function isDeepElementVisible(element) {
+    for (let current = element; current; current = getComposedParent(current)) {
+      if (current.nodeType !== Node.ELEMENT_NODE) continue;
+      if (current.hidden || current.getAttribute("aria-hidden") === "true") return false;
+      const style = window.getComputedStyle(current);
+      if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" || style.opacity === "0") return false;
+    }
+    return true;
+  }
 
-    return USER_PROMPT_RE.test(el.innerText || el.textContent || "");
+  function getDeepText(root) {
+    let text = "";
+    const assignedNodes = new Set();
+    const appendBlockBreak = () => {
+      if (text && !/[\s]$/.test(text)) text += "\n";
+    };
+    const visit = (node) => {
+      if (node?.nodeType === Node.TEXT_NODE) {
+        text += node.nodeValue || "";
+        return;
+      }
+      if (node?.nodeType === Node.ELEMENT_NODE) {
+        if (!isDeepElementVisible(node) || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(node.tagName)) return;
+        const style = window.getComputedStyle(node);
+        const isBlock = /^(block|flow-root|flex|grid|table|table-row|table-cell|list-item)/.test(style.display);
+        if (isBlock) appendBlockBreak();
+
+        if (node.localName === "slot") {
+          const assigned = node.assignedNodes({ flatten: true });
+          if (assigned.length) {
+            assigned.forEach((assignedNode) => {
+              assignedNodes.add(assignedNode);
+              visit(assignedNode);
+            });
+          } else {
+            node.childNodes.forEach(visit);
+          }
+        } else if (node.shadowRoot) {
+          node.shadowRoot.childNodes.forEach(visit);
+        } else {
+          node.childNodes.forEach((child) => {
+            if (!assignedNodes.has(child)) visit(child);
+          });
+        }
+
+        if (isBlock) appendBlockBreak();
+        return;
+      }
+      if (node?.nodeType === Node.DOCUMENT_NODE || node?.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
+        node.childNodes.forEach(visit);
+      }
+    };
+    visit(root);
+    return text.trim();
+  }
+
+  function parseContainerQuiz(container) {
+    const text = getDeepText(container);
+    if (!text.includes('"q"') || !text.includes('"o"')) return null;
+    return parseQuizJson(text);
+  }
+
+  function isUserTurn(turn) {
+    if (!turn) return true;
+    if (composedClosest(turn, '[data-turn-role="user"], [data-message-author-role="user"], [data-role="user"]')) return true;
+
+    const text = getDeepText(turn);
+    // A valid quiz wins over prompt-like words inside question text.
+    if (parseQuizJson(text)) return false;
+    return USER_PROMPT_RE.test(text);
+  }
+
+  function getActionControls(root) {
+    const elements = queryAllDeep(root, 'button, [role="button"], mat-icon');
+    const controls = new Set();
+    for (const element of elements) {
+      const label = [
+        element.getAttribute("aria-label") || "",
+        element.getAttribute("title") || "",
+        getDeepText(element)
+      ].join(" ");
+      if (!ACTION_CONTROL_RE.test(label)) continue;
+      const button = composedClosest(element, 'button, [role="button"]');
+      controls.add(button || element);
+    }
+    return Array.from(controls);
   }
 
   function getResponseContainers() {
-    const containers = new Set(document.querySelectorAll(TURN_SELECTORS));
-    const actionButtons = Array.from(document.querySelectorAll('button, [role="button"]'))
-      .filter((button) => ACTION_BUTTON_RE.test([
-        button.getAttribute("aria-label") || "",
-        button.getAttribute("title") || "",
-        button.innerText || button.textContent || ""
+    const containers = new Set(queryAllDeep(document, TURN_SELECTORS));
+    const actionElements = queryAllDeep(document, 'button, [role="button"], mat-icon')
+      .filter((element) => ACTION_CONTROL_RE.test([
+        element.getAttribute("aria-label") || "",
+        element.getAttribute("title") || "",
+        getDeepText(element)
       ].join(" ")));
 
-    // Some AI Studio layouts expose no stable turn element. Include message-like
-    // ancestors around copy/thumb controls as a structural fallback.
-    for (const button of actionButtons) {
-      let ancestor = button.parentElement;
-      let foundQuizContainer = false;
-      for (let depth = 0; ancestor && depth < 6 && ancestor !== document.body; depth += 1, ancestor = ancestor.parentElement) {
-        if (!isUserTurn(ancestor) && parseContainerQuiz(ancestor)) {
+    for (const action of actionElements) {
+      let ancestor = getComposedParent(action);
+      for (let depth = 0; ancestor && depth < 10 && ancestor !== document.body; depth += 1, ancestor = getComposedParent(ancestor)) {
+        if (ancestor.matches?.(TURN_SELECTORS)) {
           containers.add(ancestor);
-          foundQuizContainer = true;
           break;
         }
-        if (ancestor.matches(TURN_SELECTORS)) break;
-      }
-      if (!foundQuizContainer) {
-        const semanticContainer = button.closest('[class*="message" i], [class*="turn" i], [class*="response" i], article, [role="article"]');
-        if (semanticContainer && parseContainerQuiz(semanticContainer) && !isUserTurn(semanticContainer)) {
-          containers.add(semanticContainer);
+        if (!isUserTurn(ancestor) && parseContainerQuiz(ancestor)) {
+          containers.add(ancestor);
+          break;
         }
       }
     }
 
-    return Array.from(containers).filter((el) => !isUserTurn(el));
-  }
-
-  function getContainerText(container) {
-    return container?.innerText || container?.textContent || "";
+    return Array.from(containers)
+      .filter((turn) => !isUserTurn(turn))
+      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
   }
 
   function isVisibleResponse(container) {
-    if (!container || !container.isConnected || isUserTurn(container)) return false;
+    if (!container || !container.isConnected || isUserTurn(container) || !isDeepElementVisible(container)) return false;
     const rect = container.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return false;
-    const style = window.getComputedStyle(container);
-    return style.display !== "none" && style.visibility !== "hidden" && style.opacity !== "0";
-  }
-
-  function parseContainerQuiz(container) {
-    const text = getContainerText(container);
-    if (!text.includes('"q"') || !text.includes('"o"')) return null;
-    return parseQuizJson(text);
+    return rect.width > 0 && rect.height > 0;
   }
 
   function findLatestVisibleQuiz() {
@@ -442,48 +512,90 @@ SELF-CHECK BEFORE OUTPUT
   }
 
   function findActionBar(container) {
-    const bars = Array.from(container.querySelectorAll(
-      'ms-chat-turn-actions, [class*="action-bar" i], [class*="actions" i], [aria-label*="actions" i]'
-    ));
-    return bars.find((bar) => Array.from(bar.querySelectorAll('button, [role="button"]')).some((button) =>
-      ACTION_BUTTON_RE.test(`${button.getAttribute("aria-label") || ""} ${button.getAttribute("title") || ""} ${button.innerText || button.textContent || ""}`)
-    )) || null;
+    const controls = getActionControls(container);
+    if (controls.length < 2) return null;
+    let ancestor = getComposedParent(controls[0]);
+    for (let depth = 0; ancestor && depth < 10 && ancestor !== container; depth += 1, ancestor = getComposedParent(ancestor)) {
+      const containedControls = getActionControls(ancestor);
+      if (containedControls.length >= 2 && controls.every((control) => {
+        for (let current = control; current; current = getComposedParent(current)) {
+          if (current === ancestor) return true;
+          if (current === container) break;
+        }
+        return false;
+      })) return ancestor;
+    }
+    return null;
+  }
+
+  function styleShadowLaunchButton(button) {
+    Object.assign(button.style, {
+      minHeight: "32px",
+      margin: "0 0 0 8px",
+      padding: "6px 10px",
+      border: "1px solid #0099ff",
+      borderRadius: "7px",
+      background: "#0099ff",
+      color: "#ffffff",
+      font: "600 12px Roboto, Arial, sans-serif",
+      whiteSpace: "nowrap",
+      cursor: "pointer"
+    });
+  }
+
+  function makeLaunchButton(container, parsed) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "qf-launch-btn qf-launch-inline";
+    button.textContent = "Open in QuizForge";
+    button.setAttribute("data-qf-injected", "true");
+    button.addEventListener("click", () => {
+      const freshParsed = parseContainerQuiz(container) || parsed;
+      saveAndOpenQuiz(freshParsed).catch((error) => {
+        console.error("Unable to save pending QuizForge quiz:", error);
+      });
+    });
+    return button;
+  }
+
+  function appendFallbackLaunch(container, button) {
+    const wrap = document.createElement("div");
+    wrap.className = "qf-launch-wrap";
+    wrap.setAttribute("data-qf-injected", "true");
+    wrap.appendChild(button);
+
+    const root = container.shadowRoot || container;
+    if (root instanceof ShadowRoot || root.getRootNode() instanceof ShadowRoot) {
+      Object.assign(wrap.style, {
+        display: "flex",
+        alignItems: "center",
+        marginTop: "12px",
+        padding: "8px",
+        border: "1px solid #2e323b",
+        borderRadius: "9px",
+        background: "#1b1d22"
+      });
+      styleShadowLaunchButton(button);
+    }
+    root.appendChild(wrap);
   }
 
   function scanResponsesForQuizJson() {
     const containers = getResponseContainers();
-
     for (const container of containers) {
-      // Avoid attaching inside nested children if a parent already has it
-      if (container.querySelector(".qf-launch-wrap") || container.closest(".qf-launch-wrap")) {
-        continue;
-      }
-      const parentTurn = container.parentElement?.closest(TURN_SELECTORS);
-      if (parentTurn?.querySelector(".qf-launch-wrap")) continue;
-
+      if (queryAllDeep(container, INJECTED_SELECTOR).length || composedClosest(getComposedParent(container), INJECTED_SELECTOR)) continue;
+      const containingTurn = composedClosest(getComposedParent(container), TURN_SELECTORS);
+      if (containingTurn && queryAllDeep(containingTurn, INJECTED_SELECTOR).length) continue;
       const parsed = parseContainerQuiz(container);
       if (!parsed) continue;
 
-      // Also skip if a child already got a launch button
-      const wrap = document.createElement("div");
-      wrap.className = "qf-launch-wrap";
-      wrap.innerHTML = `
-        <span class="qf-launch-meta">QuizForge ready: <strong>${parsed.length}</strong> questions</span>
-        <button type="button" class="qf-launch-btn">Open in QuizForge</button>
-      `;
-
-      const btn = wrap.querySelector(".qf-launch-btn");
-      btn.addEventListener("click", () => {
-        // Re-parse latest container text in case streaming finished after initial attach
-        const freshParsed = parseContainerQuiz(container) || parsed;
-        saveAndOpenQuiz(freshParsed).catch((error) => {
-          console.error("Unable to save pending QuizForge quiz:", error);
-        });
-      });
-
+      const button = makeLaunchButton(container, parsed);
       const actionBar = findActionBar(container);
-      if (actionBar?.parentElement) actionBar.insertAdjacentElement("afterend", wrap);
-      else container.appendChild(wrap);
+      if (actionBar) {
+        if (actionBar.getRootNode() instanceof ShadowRoot) styleShadowLaunchButton(button);
+        actionBar.appendChild(button);
+      }
+      else appendFallbackLaunch(container, button);
     }
   }
 
