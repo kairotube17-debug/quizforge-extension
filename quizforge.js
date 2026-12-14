@@ -4,6 +4,7 @@
  */
 
 (() => {
+  const parseQuizJson = globalThis.QuizForgeParser.parseQuizJson;
   const STORAGE_KEYS = {
     SUBJECTS: "subjects",
     THEME: "theme",
@@ -107,6 +108,14 @@
     return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   }
 
+  function getWrongBankQuestionId(item) {
+    item = item || {};
+    const normalize = (value) =>
+      String(value ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+    const options = Array.isArray(item.o) ? item.o.map(normalize).sort() : [];
+    return JSON.stringify([normalize(item.q), options]);
+  }
+
   function shuffleArray(arr) {
     const copy = [...arr];
     for (let i = copy.length - 1; i > 0; i--) {
@@ -124,46 +133,17 @@
     }, 3500);
   }
 
-  function parseQuizJson(rawText) {
-    if (!rawText || typeof rawText !== "string") return null;
-    let cleaned = rawText.trim().replace(/```(?:json)?\s*/gi, "").replace(/```/g, "").trim();
-    const firstBracket = cleaned.indexOf("[");
-    const lastBracket = cleaned.lastIndexOf("]");
-    if (firstBracket === -1 || lastBracket === -1 || lastBracket <= firstBracket) {
-      return null;
-    }
-
-    const slice = cleaned.slice(firstBracket, lastBracket + 1);
-    const candidates = [slice, slice.replace(/,\s*([\]}])/g, "$1")];
-
-    for (const candidate of candidates) {
-      try {
-        const parsed = JSON.parse(candidate);
-        if (!Array.isArray(parsed) || parsed.length === 0) continue;
-        const valid = parsed.every(
-          (item) =>
-            item &&
-            typeof item === "object" &&
-            typeof item.q === "string" &&
-            item.q.trim().length > 0 &&
-            Array.isArray(item.o) &&
-            item.o.length >= 2 &&
-            item.o.every((opt) => typeof opt === "string" && opt.trim().length > 0)
-        );
-        if (!valid) continue;
-        return parsed.map((item) => ({
-          q: item.q.trim(),
-          o: item.o.map((opt) => opt.trim()),
-          ...(typeof item.e === "string" ? { e: item.e.trim() } : {})
-        }));
-      } catch {
-        // try next
-      }
-    }
-    return null;
+  // Storage helpers
+  function storageSet(values) {
+    return new Promise((resolve, reject) => {
+      chrome.storage.local.set(values, () => {
+        const error = chrome.runtime.lastError;
+        if (error) reject(new Error(error.message));
+        else resolve();
+      });
+    });
   }
 
-  // Storage helpers
   function loadStorage() {
     return new Promise((resolve) => {
       chrome.storage.local.get(
@@ -179,15 +159,20 @@
   }
 
   function saveSubjects() {
-    return new Promise((resolve) => {
-      chrome.storage.local.set({ [STORAGE_KEYS.SUBJECTS]: state.subjects }, resolve);
-    });
+    return storageSet({ [STORAGE_KEYS.SUBJECTS]: state.subjects });
   }
 
   function clearPendingQuiz() {
-    state.pendingQuiz = null;
-    return new Promise((resolve) => {
-      chrome.storage.local.remove(STORAGE_KEYS.PENDING_QUIZ, resolve);
+    return new Promise((resolve, reject) => {
+      chrome.storage.local.remove(STORAGE_KEYS.PENDING_QUIZ, () => {
+        const error = chrome.runtime.lastError;
+        if (error) {
+          reject(new Error(error.message));
+          return;
+        }
+        state.pendingQuiz = null;
+        resolve();
+      });
     });
   }
 
@@ -209,7 +194,9 @@
       els.themeIcon.textContent = "🌙";
       els.themeLabel.textContent = "Dark";
     }
-    chrome.storage.local.set({ [STORAGE_KEYS.THEME]: theme });
+    storageSet({ [STORAGE_KEYS.THEME]: theme }).catch((error) => {
+      console.error("Unable to save QuizForge theme:", error);
+    });
   }
 
   // View Navigation
@@ -425,6 +412,7 @@
       return {
         q: item.q,
         ...(typeof item.e === "string" ? { e: item.e } : {}),
+        ...(Object.prototype.hasOwnProperty.call(item, "t") ? { t: item.t } : {}),
         originalO: item.o,
         correctAnswer,
         options: shuffledOptions,
@@ -541,15 +529,23 @@
       if (!Array.isArray(subj.wrongBank)) subj.wrongBank = [];
 
       if (session.mode === "normal") {
-        // Add missed questions to wrongBank, deduplicated by question text
-        const existingByQuestion = new Map(subj.wrongBank.map((item) => [item.q, item]));
+        // Add missed questions to wrongBank, deduplicated by question and options
+        const existingByQuestion = new Map(
+          subj.wrongBank.map((item) => [getWrongBankQuestionId(item), item])
+        );
         let added = 0;
         for (const m of missedQuestions) {
-          const existing = existingByQuestion.get(m.q);
+          const questionId = getWrongBankQuestionId({ q: m.q, o: m.originalO });
+          const existing = existingByQuestion.get(questionId);
           if (!existing) {
-            const wrongItem = { q: m.q, o: m.originalO, ...(typeof m.e === "string" ? { e: m.e } : {}) };
+            const wrongItem = {
+              q: m.q,
+              o: m.originalO,
+              ...(typeof m.e === "string" ? { e: m.e } : {}),
+              ...(Object.prototype.hasOwnProperty.call(m, "t") ? { t: m.t } : {})
+            };
             subj.wrongBank.push(wrongItem);
-            existingByQuestion.set(m.q, wrongItem);
+            existingByQuestion.set(questionId, wrongItem);
             added++;
           } else if (typeof m.e === "string" && typeof existing.e !== "string") {
             existing.e = m.e;
@@ -559,13 +555,21 @@
           missedQuestions.length > 0
             ? `${added} new missed ${added === 1 ? "question" : "questions"} added to Wrong-Answer Bank.`
             : "Perfect score! No questions added to Wrong-Answer Bank.";
-      } else {
+      } else if (session.mode === "retry") {
         // Retry mode: remove questions answered correctly, keep the rest
-        const correctSet = new Set(correctQuestions.map((c) => c.q));
-        subj.wrongBank = subj.wrongBank.filter((item) => !correctSet.has(item.q));
+        const correctSet = new Set(
+          correctQuestions.map((question) =>
+            getWrongBankQuestionId({ q: question.q, o: question.originalO })
+          )
+        );
+        subj.wrongBank = subj.wrongBank.filter((item) => !correctSet.has(getWrongBankQuestionId(item)));
         bankNote = `Removed ${correctQuestions.length} mastered ${correctQuestions.length === 1 ? "question" : "questions"} from Wrong-Answer Bank. ${subj.wrongBank.length} remaining.`;
+      } else {
+        bankNote = "Practice complete. Wrong-Answer Bank unchanged.";
       }
-      await saveSubjects();
+      if (session.mode !== "practice") {
+        await saveSubjects();
+      }
     }
 
     renderResults({
@@ -596,9 +600,10 @@
         rawQuestions: missedQuestions.map((m) => ({
           q: m.q,
           o: m.originalO,
-          ...(typeof m.e === "string" ? { e: m.e } : {})
+          ...(typeof m.e === "string" ? { e: m.e } : {}),
+          ...(Object.prototype.hasOwnProperty.call(m, "t") ? { t: m.t } : {})
         })),
-        mode: "retry"
+        mode: "practice"
       });
     };
 
@@ -740,8 +745,12 @@
     });
 
     const discardPending = async () => {
-      await clearPendingQuiz();
-      closeModal(els.modalPendingQuiz);
+      try {
+        await clearPendingQuiz();
+        closeModal(els.modalPendingQuiz);
+      } catch (error) {
+        showToast(`Unable to discard pending quiz: ${error.message}`);
+      }
     };
     document.getElementById("dismiss-pending-btn").addEventListener("click", discardPending);
     document.getElementById("cancel-pending-btn").addEventListener("click", discardPending);
@@ -750,6 +759,11 @@
       e.preventDefault();
       if (!state.pendingQuiz) return;
 
+      const previousSubjects = state.subjects.map((subject) => ({
+        ...subject,
+        quizzes: [...(subject.quizzes || [])],
+        wrongBank: [...(subject.wrongBank || [])]
+      }));
       let targetSubject = null;
       if (els.pendingSubjectSelect.value === "__new__") {
         const newName = els.pendingNewSubjectInput.value.trim();
@@ -790,8 +804,19 @@
       };
 
       targetSubject.quizzes.unshift(newQuiz);
-      await saveSubjects();
-      await clearPendingQuiz();
+      try {
+        await saveSubjects();
+      } catch (error) {
+        state.subjects = previousSubjects;
+        els.pendingQuizError.textContent = `Unable to save quiz: ${error.message}`;
+        els.pendingQuizError.classList.remove("hidden");
+        return;
+      }
+      try {
+        await clearPendingQuiz();
+      } catch (error) {
+        showToast(`Quiz saved, but pending import could not be cleared: ${error.message}`);
+      }
       closeModal(els.modalPendingQuiz);
 
       startQuizSession({
@@ -959,9 +984,14 @@
               for (const q of incoming.quizzes || []) {
                 if (!existingQuizIds.has(q.id)) target.quizzes.push(q);
               }
-              const existingWrong = new Set(target.wrongBank.map((w) => w.q));
+              if (!Array.isArray(target.wrongBank)) target.wrongBank = [];
+              const existingWrong = new Set(target.wrongBank.map(getWrongBankQuestionId));
               for (const w of incoming.wrongBank || []) {
-                if (!existingWrong.has(w.q)) target.wrongBank.push(w);
+                const questionId = getWrongBankQuestionId(w);
+                if (!existingWrong.has(questionId)) {
+                  target.wrongBank.push(w);
+                  existingWrong.add(questionId);
+                }
               }
             } else {
               state.subjects.push({

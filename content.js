@@ -10,13 +10,32 @@
   window.__quizForgeInjected = true;
 
   const TOOLBAR_ID = "quizforge-toolbar";
+  const parseQuizJson = globalThis.QuizForgeParser.parseQuizJson;
   const SUBJECTS_STORAGE_KEY = "subjects";
   const SELECTED_SUBJECT_STORAGE_KEY = "lastSelectedSubjectId";
   let savedSubjects = [];
   let selectedSubjectId = "";
 
+  function storageSet(values) {
+    return new Promise((resolve, reject) => {
+      chrome.storage.local.set(values, () => {
+        const error = chrome.runtime.lastError;
+        if (error) reject(new Error(error.message));
+        else resolve();
+      });
+    });
+  }
+
+  function saveSelectedSubject(subjectId) {
+    if (subjectId) {
+      storageSet({ [SELECTED_SUBJECT_STORAGE_KEY]: subjectId }).catch((error) => {
+        console.error("Unable to save selected QuizForge subject:", error);
+      });
+    }
+  }
+
   function isOralBiologySubject(subject) {
-    return Boolean(subject?.name && subject.name.toLowerCase().includes("oral"));
+    return Boolean(subject?.name && /oral\s*bio/i.test(subject.name));
   }
 
   function buildQuizPrompt(questionCount, includeTrueFalse) {
@@ -118,7 +137,7 @@ SELF-CHECK BEFORE OUTPUT
     }
 
     if (persist && selectedSubjectId) {
-      chrome.storage.local.set({ [SELECTED_SUBJECT_STORAGE_KEY]: selectedSubjectId });
+      saveSelectedSubject(selectedSubjectId);
     }
   }
 
@@ -264,9 +283,7 @@ SELF-CHECK BEFORE OUTPUT
     subjectSelect.addEventListener("change", () => {
       selectedSubjectId = subjectSelect.value;
       setCountForSubject(selectedSubjectId);
-      if (selectedSubjectId) {
-        chrome.storage.local.set({ [SELECTED_SUBJECT_STORAGE_KEY]: selectedSubjectId });
-      }
+      saveSelectedSubject(selectedSubjectId);
     });
 
     insertBtn.addEventListener("click", () => {
@@ -291,66 +308,6 @@ SELF-CHECK BEFORE OUTPUT
         setStatus("Unable to insert into prompt box.", "qf-err");
       }
     });
-  }
-
-  /**
-   * Leniently extract and validate a quiz JSON array from raw text.
-   * Strips markdown code fences and any surrounding prose.
-   */
-  function parseQuizJson(rawText) {
-    if (!rawText || typeof rawText !== "string") return null;
-
-    let cleaned = rawText.trim();
-    // Strip markdown code fences if present
-    cleaned = cleaned.replace(/```(?:json)?\s*/gi, "").replace(/```/g, "").trim();
-
-    const firstBracket = cleaned.indexOf("[");
-    const lastBracket = cleaned.lastIndexOf("]");
-    if (firstBracket === -1 || lastBracket === -1 || lastBracket <= firstBracket) {
-      return null;
-    }
-
-    const slice = cleaned.slice(firstBracket, lastBracket + 1);
-    const candidates = [
-      slice,
-      slice.replace(/,\s*([\]}])/g, "$1") // remove trailing commas
-    ];
-
-    for (const candidate of candidates) {
-      try {
-        const parsed = JSON.parse(candidate);
-        if (!Array.isArray(parsed) || parsed.length === 0) continue;
-
-        const valid = parsed.every(
-          (item) =>
-            item &&
-            typeof item === "object" &&
-            typeof item.q === "string" &&
-            item.q.trim().length > 0 &&
-            Array.isArray(item.o) &&
-            item.o.length >= 2 &&
-            item.o.every((opt) => typeof opt === "string" && opt.trim().length > 0)
-        );
-        if (!valid) continue;
-
-        // Ignore the example template inside our own prompt
-        const isPromptTemplate =
-          parsed.length === 1 &&
-          parsed[0].q.trim().toLowerCase() === "question text" &&
-          parsed[0].o[0].trim().toLowerCase() === "exact correct answer";
-        if (isPromptTemplate) continue;
-
-        return parsed.map((item) => ({
-          q: item.q.trim(),
-          o: item.o.map((opt) => opt.trim()),
-          ...(typeof item.e === "string" ? { e: item.e.trim() } : {})
-        }));
-      } catch {
-        // Try next candidate
-      }
-    }
-
-    return null;
   }
 
   function isUserTurn(el) {
@@ -411,19 +368,18 @@ SELF-CHECK BEFORE OUTPUT
         const freshText = container.innerText || container.textContent || "";
         const freshParsed = parseQuizJson(freshText) || parsed;
 
-        chrome.storage.local.set(
-          {
-            pendingQuiz: {
-              questions: freshParsed,
-              createdAt: Date.now(),
-              source: "aistudio",
-              preselectedSubjectId: selectedSubjectId || null
-            }
-          },
-          () => {
-            chrome.runtime.sendMessage({ type: "OPEN_QUIZFORGE" });
+        storageSet({
+          pendingQuiz: {
+            questions: freshParsed,
+            createdAt: Date.now(),
+            source: "aistudio",
+            preselectedSubjectId: selectedSubjectId || null
           }
-        );
+        }).then(() => {
+          chrome.runtime.sendMessage({ type: "OPEN_QUIZFORGE" });
+        }).catch((error) => {
+          console.error("Unable to save pending QuizForge quiz:", error);
+        });
       });
 
       container.appendChild(wrap);
