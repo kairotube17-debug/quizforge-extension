@@ -43,3 +43,14 @@
   .qf-launch-wrap { align-items: flex-start; flex-direction: column; }
   .qf-launch-btn { width: 100%; min-height: 40px; }
 }
+
+/* Redesign layer */
+#quizforge-toolbar{border-color:#3a3762;border-radius:16px;background:#1f1d3a;color:#eeedf8}
+.qf-tb-header{background:#292749;border-color:#3a3762}
+.qf-tb-dot{border-color:#9d92ff;background:#9d92ff}
+.qf-tb-input,.qf-tb-select{min-height:36px;background:#15142b;border-color:#56528a;color:#eeedf8}
+.qf-tb-btn,.qf-launch-btn{min-height:40px;border-color:#9d92ff;background:#9d92ff;color:#14132a}
+.qf-tb-btn:hover,.qf-launch-btn:hover{background:#b3aaff}
+.qf-tb-status.qf-ok{color:#48d3a0}.qf-tb-status.qf-err{color:#ff7d86}
+.qf-launch-wrap{background:#1f1d3a;border-color:#3a3762;color:#eeedf8}
+#quizforge-toolbar button:focus-visible,#quizforge-toolbar input:focus-visible,.qf-launch-btn:focus-visible{outline:2px solid #f27db0;outline-offset:2px}

@@ -643,6 +643,7 @@
   function applyTheme(theme) {
     state.theme = theme;
     document.documentElement.setAttribute("data-theme", theme);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#15142b" : "#f1f1f9");
     if (theme === "dark") {
       els.themeIcon.textContent = "Sun";
       els.themeLabel.textContent = "Light";
@@ -749,6 +750,7 @@
       const duePill = document.createElement("span");
       duePill.className = "stat-pill due-stat-pill";
       duePill.textContent = `${dueCount} due`;
+      duePill.classList.toggle("has-due", dueCount > 0);
 
       stats.append(quizPill, wrongPill, duePill);
       top.append(title, stats);
@@ -788,7 +790,10 @@
     els.subjectsGrid.querySelectorAll(".subject-card").forEach((card) => {
       const subject = state.subjects.find((item) => item.id === card.dataset.subjectId);
       const duePill = card.querySelector(".due-stat-pill");
-      if (subject && duePill) duePill.textContent = `${getDueCount(subject)} due`;
+      if (subject && duePill) {
+        duePill.textContent = `${getDueCount(subject)} due`;
+        duePill.classList.toggle("has-due", getDueCount(subject) > 0);
+      }
     });
     const subject = getCurrentSubject();
     if (subject && !views.subject.classList.contains("hidden")) {
@@ -1025,6 +1030,12 @@
     els.segCorrect.style.width = `${(correctCount / total) * 100}%`;
     els.segWrong.style.width = `${(wrongCount / total) * 100}%`;
     els.segRemaining.style.width = `${(remainingCount / total) * 100}%`;
+    document.getElementById("question-map").replaceChildren(...session.questions.map((item, i) => {
+      const tick = document.createElement("i");
+      if (item.selectedAnswer !== null) tick.classList.add(item.isCorrect ? "ok" : "bad");
+      if (i === idx) tick.classList.add("now");
+      return tick;
+    }));
 
     // Question card
     const answered = current.selectedAnswer !== null;
@@ -1181,6 +1192,7 @@
     els.resultsModeLabel.textContent =
       session.mode === "retry" ? "Wrong-Bank Retry Complete" : "Quiz Complete";
     els.resultsPercentage.textContent = `${pct}%`;
+    els.resultsPercentage.style.setProperty("--pct", pct);
     els.resultsCorrectCount.textContent = String(correctCount);
     els.resultsWrongCount.textContent = String(missedQuestions.length);
     els.resultsBankNote.textContent = bankNote;
@@ -1342,6 +1354,7 @@ ${JSON.stringify(selected, null, 2)}`;
   // Event Listeners
   function bindEvents() {
     document.getElementById("brand-home-btn").addEventListener("click", renderHome);
+    document.getElementById("dock-home-btn").addEventListener("click", renderHome);
     document.getElementById("back-to-home-btn").addEventListener("click", renderHome);
     els.resumeActiveSessionBtn.addEventListener("click", () => {
       if (!state.session) return;

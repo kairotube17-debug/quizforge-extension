@@ -6,7 +6,7 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="theme-color" content="#0b0c0e" />
+  <meta name="theme-color" content="#15142b" />
   <title>QuizForge — Interactive Academic Quiz Studio</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -21,6 +21,7 @@
       <span id="breadcrumb-subject" class="breadcrumb-subject hidden"></span>
     </div>
     <div class="topbar-actions">
+      <button type="button" id="dock-home-btn" class="icon-btn dock-home">Home</button>
       <button type="button" id="cloud-sync-status" class="cloud-sync-status" data-status="local-only" aria-label="Sync QuizForge data with GitHub Gist">Local Only</button>
       <button type="button" id="theme-toggle-btn" class="icon-btn" title="Toggle Light/Dark Theme" aria-label="Toggle theme">
         <span id="theme-icon">Sun</span>
@@ -81,6 +82,8 @@
         <button type="button" id="open-paste-json-btn" class="btn btn-primary">+ Paste Quiz JSON</button>
       </div>
 
+      <div class="subject-layout">
+      <div class="subject-rail">
       <!-- Wrong-Answer Bank Card -->
       <div class="glass-card wrong-bank-card">
         <div class="wrong-bank-info">
@@ -100,6 +103,8 @@
         <div id="topic-accuracy-list" class="topic-accuracy-list"></div>
       </section>
 
+      </div>
+      <div class="subject-main">
       <h3 class="sub-heading">Saved Quizzes</h3>
       <div id="quizzes-list" class="quizzes-list"></div>
 
@@ -107,6 +112,8 @@
         <div class="empty-icon" aria-hidden="true">Quizzes</div>
         <h2>No saved quizzes in this subject</h2>
         <p>Generate a quiz in Google AI Studio or click <strong>Paste Quiz JSON</strong> above to add one manually.</p>
+      </div>
+      </div>
       </div>
     </section>
 
@@ -123,6 +130,7 @@
 
       <!-- Segmented Live Bar -->
       <div class="segmented-stats">
+        <div id="question-map" class="question-map" aria-hidden="true"></div>
         <div class="segmented-bar" aria-label="Quiz progress breakdown">
           <div id="seg-correct" class="seg seg-correct" style="width: 0%"></div>
           <div id="seg-wrong" class="seg seg-wrong" style="width: 0%"></div>
@@ -145,6 +153,8 @@
         <div id="question-explanation" class="question-explanation hidden" role="note" aria-live="polite"></div>
       </div>
 
+      <p class="key-hint">Answer with A–F or 1–6. Enter or → goes next, ← goes back.</p>
+
       <div class="player-nav">
         <button type="button" id="prev-question-btn" class="btn btn-ghost">← Back</button>
         <button type="button" id="next-question-btn" class="btn btn-primary" disabled>Next →</button>
@@ -153,6 +163,7 @@
 
     <!-- RESULTS VIEW -->
     <section id="view-results" class="view hidden">
+      <div class="results-layout">
       <div class="glass-card results-summary-card">
         <div id="results-mode-label" class="results-eyebrow">Quiz Complete</div>
         <div id="results-percentage" class="results-percentage">0%</div>
@@ -170,6 +181,7 @@
       <div id="missed-section" class="missed-section">
         <h3 class="sub-heading">Missed Questions</h3>
         <div id="missed-list" class="missed-list"></div>
+      </div>
       </div>
     </section>
   </main>
