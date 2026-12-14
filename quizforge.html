@@ -24,6 +24,7 @@
       <span id="breadcrumb-subject" class="breadcrumb-subject hidden"></span>
     </div>
     <div class="topbar-actions">
+      <button type="button" id="cloud-sync-status" class="cloud-sync-status" data-status="local-only" aria-label="Sync QuizForge data with GitHub Gist">Local Only</button>
       <button type="button" id="theme-toggle-btn" class="icon-btn" title="Toggle Light/Dark Theme" aria-label="Toggle theme">
         <span id="theme-icon">☀️</span>
         <span id="theme-label">Light</span>
@@ -261,6 +262,18 @@
         <button type="button" class="modal-close" data-close-modal="modal-settings" aria-label="Close">×</button>
       </div>
       <div class="modal-body">
+        <div class="settings-block cloud-sync-settings">
+          <h3>Cloud Sync (GitHub Gist)</h3>
+          <label class="field-label" for="gist-id-input">Gist ID</label>
+          <input id="gist-id-input" class="text-input" type="text" autocomplete="off" placeholder="Paste your private Gist ID" />
+          <label class="field-label" for="github-token-input">GitHub Token</label>
+          <input id="github-token-input" class="text-input" type="password" autocomplete="new-password" placeholder="ghp_…" />
+          <p class="muted-text">Personal Access Token with <code>gist</code> scope only.</p>
+          <button type="button" id="save-cloud-sync-btn" class="btn btn-primary">Save &amp; Sync Now</button>
+        </div>
+
+        <hr class="divider" />
+
         <div class="settings-block">
           <h3>Export Data</h3>
           <p class="muted-text">Download all subjects, saved quizzes, and wrong-answer banks as a JSON backup file.</p>

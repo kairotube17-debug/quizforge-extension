@@ -161,6 +161,38 @@ body {
   gap: 10px;
 }
 
+.cloud-sync-status {
+  padding: 7px 10px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--glass-bg);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cloud-sync-status[data-status="syncing..."] {
+  border-color: rgba(6, 182, 212, 0.45);
+  color: var(--accent-cyan);
+}
+
+.cloud-sync-status[data-status="synced"] {
+  border-color: rgba(16, 185, 129, 0.4);
+  color: var(--success);
+}
+
+.cloud-sync-status[data-status="sync-error"] {
+  border-color: rgba(239, 68, 68, 0.4);
+  color: var(--danger);
+}
+
+.cloud-sync-status:hover {
+  border-color: var(--glass-hover-border);
+}
+
 .icon-btn {
   display: inline-flex;
   align-items: center;
@@ -1011,6 +1043,16 @@ body {
   font-size: 15.5px;
 }
 
+.cloud-sync-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cloud-sync-settings .field-label:not(:first-child) {
+  margin-top: 3px;
+}
+
 .auto-backup-toggle {
   display: inline-flex;
   align-items: center;
@@ -1088,4 +1130,27 @@ body {
 .file-input {
   font-size: 13.5px;
   color: var(--text-secondary);
+}
+
+
+@media (max-width: 640px) {
+  .topbar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .topbar-actions {
+    gap: 6px;
+  }
+
+  .cloud-sync-status {
+    padding: 6px 8px;
+    font-size: 10px;
+  }
+
+  .icon-btn {
+    gap: 4px;
+    padding: 7px 8px;
+    font-size: 12px;
+  }
 }

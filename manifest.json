@@ -10,7 +10,9 @@
     "downloads"
   ],
   "host_permissions": [
-    "https://aistudio.google.com/*"
+    "https://aistudio.google.com/*",
+    "https://api.github.com/*",
+    "https://gist.githubusercontent.com/*"
   ],
   "background": {
     "service_worker": "background.js"

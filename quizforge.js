@@ -10,8 +10,10 @@
     SUBJECTS: "subjects",
     THEME: "theme",
     PENDING_QUIZ: "pendingQuiz",
-    ACTIVE_SESSION: "activeSession",
-    AUTO_BACKUP: "autoBackupEnabled"
+      ACTIVE_SESSION: "activeSession",
+      AUTO_BACKUP: "autoBackupEnabled",
+      GIST_ID: "gistId",
+      GITHUB_TOKEN: "githubToken"
   };
 
   // App State
@@ -21,11 +23,18 @@
     currentSubjectId: null,
     pendingQuiz: null,
     autoBackupEnabled: true,
+    gistId: "",
+    githubToken: "",
     session: null // active quiz session
   };
   let answerSavePromise = Promise.resolve();
   let sessionSavePromise = Promise.resolve();
   let autoBackupTimer = null;
+  let autoPushTimer = null;
+  let applyingRemoteSync = false;
+  let syncPromise = null;
+  let syncAgainRequested = false;
+  let lastSyncAt = 0;
 
   // DOM References
   const views = {
@@ -42,6 +51,7 @@
     themeIcon: document.getElementById("theme-icon"),
     themeLabel: document.getElementById("theme-label"),
     toastBanner: document.getElementById("toast-banner"),
+    cloudSyncStatus: document.getElementById("cloud-sync-status"),
 
     // Home
     subjectsGrid: document.getElementById("subjects-grid"),
@@ -114,6 +124,9 @@
     modalSettings: document.getElementById("modal-settings"),
     autoBackupSetting: document.getElementById("auto-backup-setting"),
     autoBackupToggle: document.getElementById("auto-backup-toggle"),
+    gistIdInput: document.getElementById("gist-id-input"),
+    githubTokenInput: document.getElementById("github-token-input"),
+    saveCloudSyncBtn: document.getElementById("save-cloud-sync-btn"),
     exportBackupBtn: document.getElementById("export-backup-btn"),
     importFileInput: document.getElementById("import-file-input"),
     importStatus: document.getElementById("import-status")
@@ -136,24 +149,45 @@
     return typeof topic === "string" && topic.trim() ? topic.trim() : "Untagged";
   }
 
+  function getSafeTimestamp(value, fallback = 0) {
+    if (value === null || value === undefined || value === "") return fallback;
+    const timestamp = Number(value);
+    return Number.isFinite(timestamp) && timestamp >= 0 ? timestamp : fallback;
+  }
+
   function normalizeWrongBankItem(item) {
     const question = item && typeof item === "object" ? item : {};
     const streak = Number(question.streak);
     const dueAt = Number(question.dueAt);
+    const createdAt = getSafeTimestamp(question.createdAt);
     return {
       ...question,
       o: Array.isArray(question.o) ? question.o : [],
       t: getQuestionTopic(question.t),
       streak: Number.isFinite(streak) ? Math.max(0, Math.floor(streak)) : 0,
-      dueAt: Number.isFinite(dueAt) ? dueAt : 0
+      dueAt: Number.isFinite(dueAt) ? dueAt : 0,
+      createdAt,
+      updatedAt: getSafeTimestamp(question.updatedAt, createdAt)
     };
   }
 
   function normalizeSubject(subject) {
     subject = subject && typeof subject === "object" ? subject : {};
+    const createdAt = getSafeTimestamp(subject.createdAt);
     return {
       ...subject,
-      quizzes: Array.isArray(subject.quizzes) ? subject.quizzes : [],
+      createdAt,
+      updatedAt: getSafeTimestamp(subject.updatedAt, createdAt),
+      quizzes: (Array.isArray(subject.quizzes) ? subject.quizzes : []).map((rawQuiz) => {
+        const quiz = rawQuiz && typeof rawQuiz === "object" ? rawQuiz : {};
+        const quizCreatedAt = getSafeTimestamp(quiz.createdAt);
+        return {
+          ...quiz,
+          createdAt: quizCreatedAt,
+          updatedAt: getSafeTimestamp(quiz.updatedAt, quizCreatedAt),
+          questions: Array.isArray(quiz.questions) ? quiz.questions : []
+        };
+      }),
       wrongBank: Array.isArray(subject.wrongBank) ? subject.wrongBank.map(normalizeWrongBankItem) : [],
       topicStats: subject.topicStats && typeof subject.topicStats === "object" && !Array.isArray(subject.topicStats)
         ? subject.topicStats
@@ -227,6 +261,9 @@
           Object.entries(values).forEach(([key, value]) => {
             window.localStorage.setItem(key, JSON.stringify(value));
           });
+          if (Object.prototype.hasOwnProperty.call(values, STORAGE_KEYS.SUBJECTS) && !applyingRemoteSync) {
+            scheduleAutoPush();
+          }
           resolve();
         } catch (error) {
           reject(error);
@@ -236,7 +273,12 @@
       chrome.storage.local.set(values, () => {
         const error = chrome.runtime.lastError;
         if (error) reject(new Error(error.message));
-        else resolve();
+        else {
+          if (Object.prototype.hasOwnProperty.call(values, STORAGE_KEYS.SUBJECTS) && !applyingRemoteSync) {
+            scheduleAutoPush();
+          }
+          resolve();
+        }
       });
     });
   }
@@ -266,12 +308,16 @@
       STORAGE_KEYS.THEME,
       STORAGE_KEYS.PENDING_QUIZ,
       STORAGE_KEYS.ACTIVE_SESSION,
-      STORAGE_KEYS.AUTO_BACKUP
+      STORAGE_KEYS.AUTO_BACKUP,
+      STORAGE_KEYS.GIST_ID,
+      STORAGE_KEYS.GITHUB_TOKEN
     ]);
     state.subjects = Array.isArray(data.subjects) ? data.subjects.map(normalizeSubject) : [];
     state.theme = data.theme === "light" ? "light" : "dark";
     state.pendingQuiz = data.pendingQuiz || null;
     state.autoBackupEnabled = data[STORAGE_KEYS.AUTO_BACKUP] !== false;
+    state.gistId = typeof data[STORAGE_KEYS.GIST_ID] === "string" ? data[STORAGE_KEYS.GIST_ID] : "";
+    state.githubToken = typeof data[STORAGE_KEYS.GITHUB_TOKEN] === "string" ? data[STORAGE_KEYS.GITHUB_TOKEN] : "";
     if (data[STORAGE_KEYS.AUTO_BACKUP] === undefined) {
       storageSet({ [STORAGE_KEYS.AUTO_BACKUP]: true }).catch((error) => {
         console.error("Unable to initialize auto-backup setting:", error);
@@ -308,6 +354,246 @@
     } catch (error) {
       return Promise.reject(error);
     }
+  }
+
+  function touchSubject(subject, timestamp = Date.now()) {
+    subject.updatedAt = timestamp;
+    return timestamp;
+  }
+
+  function mergeTimedItems(localItems, remoteItems, getKey) {
+    const items = new Map();
+    for (const item of [...localItems, ...remoteItems]) {
+      const key = getKey(item);
+      if (!key) continue;
+      const previous = items.get(key);
+      if (!previous || getSafeTimestamp(item.updatedAt) > getSafeTimestamp(previous.updatedAt)) {
+        items.set(key, item);
+      }
+    }
+    return [...items.values()];
+  }
+
+  function mergeTopicStats(localStats = {}, remoteStats = {}) {
+    const merged = {};
+    for (const topic of new Set([...Object.keys(localStats || {}), ...Object.keys(remoteStats || {})])) {
+      const local = localStats?.[topic];
+      const remote = remoteStats?.[topic];
+      const localSeen = Number(local?.seen) || 0;
+      const remoteSeen = Number(remote?.seen) || 0;
+      const chosen = remoteSeen > localSeen ? remote : local || remote || {};
+      merged[topic] = { ...chosen, seen: Number(chosen.seen) || 0, correct: Number(chosen.correct) || 0 };
+    }
+    return merged;
+  }
+
+  function mergeSubjectData(localSubject, remoteSubject) {
+    const local = normalizeSubject(localSubject);
+    const remote = normalizeSubject(remoteSubject);
+    const latest = getSafeTimestamp(remote.updatedAt) > getSafeTimestamp(local.updatedAt) ? remote : local;
+    const earlier = latest === local ? remote : local;
+    const base = { ...earlier, ...latest };
+    const quizzes = mergeTimedItems(
+      local.quizzes,
+      remote.quizzes,
+      (quiz) => quiz.id ? `id:${quiz.id}` : `fallback:${String(quiz.title || "").toLowerCase()}:${quiz.createdAt}`
+    );
+    const wrongBank = mergeTimedItems(
+      local.wrongBank,
+      remote.wrongBank,
+      (item) => getWrongBankQuestionId(item)
+    );
+
+    return normalizeSubject({
+      ...base,
+      id: local.id || remote.id,
+      name: latest.name || local.name || remote.name,
+      createdAt: Math.min(getSafeTimestamp(local.createdAt), getSafeTimestamp(remote.createdAt)),
+      updatedAt: Math.max(getSafeTimestamp(local.updatedAt), getSafeTimestamp(remote.updatedAt)),
+      quizzes,
+      wrongBank,
+      topicStats: mergeTopicStats(local.topicStats, remote.topicStats)
+    });
+  }
+
+  function mergeQuizData(local, remote) {
+    const subjects = [];
+    const candidates = [
+      ...(Array.isArray(local?.subjects) ? local.subjects : []),
+      ...(Array.isArray(remote?.subjects) ? remote.subjects : [])
+    ];
+    for (const rawSubject of candidates) {
+      const subject = normalizeSubject(rawSubject);
+      const name = String(subject.name || "").trim().toLowerCase();
+      const index = subjects.findIndex((existing) =>
+        (subject.id && existing.id === subject.id) ||
+        (name && String(existing.name || "").trim().toLowerCase() === name)
+      );
+      if (index === -1) subjects.push(subject);
+      else subjects[index] = mergeSubjectData(subjects[index], subject);
+    }
+    return {
+      version: Math.max(Number(local?.version) || 1, Number(remote?.version) || 1),
+      subjects
+    };
+  }
+
+  function canonicalCloudData(data) {
+    const subjects = (Array.isArray(data?.subjects) ? data.subjects : [])
+      .map(normalizeSubject)
+      .sort((a, b) => String(a.id || a.name).localeCompare(String(b.id || b.name)))
+      .map((subject) => ({
+        ...subject,
+        quizzes: [...subject.quizzes].sort((a, b) => String(a.id || a.title).localeCompare(String(b.id || b.title))),
+        wrongBank: [...subject.wrongBank].sort((a, b) => getWrongBankQuestionId(a).localeCompare(getWrongBankQuestionId(b))),
+        topicStats: Object.fromEntries(Object.entries(subject.topicStats || {}).sort(([a], [b]) => a.localeCompare(b)))
+      }));
+    return { version: Number(data?.version) || 1, subjects };
+  }
+
+  function stableStringify(value) {
+    if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+    if (value && typeof value === "object") {
+      return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(",")}}`;
+    }
+    return JSON.stringify(value);
+  }
+
+  function setCloudSyncStatus(status) {
+    els.cloudSyncStatus.textContent = status;
+    els.cloudSyncStatus.dataset.status = status.toLowerCase().replace(/\s+/g, "-");
+  }
+
+  function getCloudSyncHeaders(token = state.githubToken) {
+    return {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${token}`,
+      "X-GitHub-Api-Version": "2022-11-28"
+    };
+  }
+
+  async function pushCloudData(data, gistId = state.gistId, token = state.githubToken) {
+    const payload = canonicalCloudData(data);
+    const response = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+      method: "PATCH",
+      headers: { ...getCloudSyncHeaders(token), "Content-Type": "application/json" },
+      body: JSON.stringify({
+        files: {
+          "quizforge-sync.json": { content: JSON.stringify(payload, null, 2) }
+        }
+      })
+    });
+    if (!response.ok) throw new Error(`GitHub Gist update failed (${response.status}).`);
+  }
+
+  async function syncNow() {
+    if (!state.gistId || !state.githubToken) {
+      setCloudSyncStatus("Local Only");
+      return false;
+    }
+    if (syncPromise) {
+      syncAgainRequested = true;
+      return syncPromise;
+    }
+    const gistId = state.gistId;
+    const githubToken = state.githubToken;
+
+    syncPromise = (async () => {
+      setCloudSyncStatus("Syncing...");
+      try {
+        const response = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
+          headers: getCloudSyncHeaders(githubToken)
+        });
+        if (!response.ok) throw new Error(`GitHub Gist fetch failed (${response.status}).`);
+        const gist = await response.json();
+        const file = gist.files?.["quizforge-sync.json"];
+        let remoteData = { version: 1, subjects: [] };
+        if (file?.content) {
+          remoteData = JSON.parse(file.content);
+        } else if (file?.raw_url) {
+          const rawUrl = new URL(file.raw_url);
+          if (rawUrl.protocol !== "https:" || rawUrl.hostname !== "gist.githubusercontent.com") {
+            throw new Error("GitHub returned an unexpected Gist file URL.");
+          }
+          const rawResponse = await fetch(rawUrl.href, { headers: getCloudSyncHeaders(githubToken) });
+          if (!rawResponse.ok) throw new Error(`GitHub Gist file fetch failed (${rawResponse.status}).`);
+          remoteData = JSON.parse(await rawResponse.text());
+        }
+
+        const localData = { version: 1, subjects: state.subjects };
+        const mergedData = mergeQuizData(localData, remoteData);
+        const localString = stableStringify(canonicalCloudData(localData));
+        const mergedString = stableStringify(canonicalCloudData(mergedData));
+        const remoteString = stableStringify(canonicalCloudData(remoteData));
+        if (mergedString !== localString) {
+          const previousSubjects = state.subjects;
+          state.subjects = mergedData.subjects;
+          applyingRemoteSync = true;
+          try {
+            await storageSet({ [STORAGE_KEYS.SUBJECTS]: state.subjects });
+          } catch (error) {
+            state.subjects = previousSubjects;
+            throw error;
+          } finally {
+            applyingRemoteSync = false;
+          }
+          rerenderCurrentDataView();
+        }
+        if (mergedString !== remoteString) await pushCloudData(mergedData, gistId, githubToken);
+        lastSyncAt = Date.now();
+        setCloudSyncStatus("Synced");
+        return true;
+      } catch {
+        setCloudSyncStatus("Sync Error");
+        return false;
+      } finally {
+        syncPromise = null;
+        if (syncAgainRequested) {
+          syncAgainRequested = false;
+          setTimeout(syncNow, 0);
+        }
+      }
+    })();
+    return syncPromise;
+  }
+
+  function scheduleAutoPush() {
+    if (!state.gistId || !state.githubToken) {
+      setCloudSyncStatus("Local Only");
+      return;
+    }
+    if (autoPushTimer) clearTimeout(autoPushTimer);
+    autoPushTimer = setTimeout(() => {
+      autoPushTimer = null;
+      syncNow();
+    }, 2500);
+  }
+
+  async function saveCloudSyncSettings() {
+    state.gistId = els.gistIdInput.value.trim();
+    state.githubToken = els.githubTokenInput.value.trim();
+    try {
+      await storageSet({
+        [STORAGE_KEYS.GIST_ID]: state.gistId,
+        [STORAGE_KEYS.GITHUB_TOKEN]: state.githubToken
+      });
+    } catch (error) {
+      setCloudSyncStatus("Sync Error");
+      showToast(`Unable to save cloud sync settings: ${error.message}`);
+      return;
+    }
+    if (!state.gistId || !state.githubToken) {
+      setCloudSyncStatus("Local Only");
+      showToast("Cloud sync settings saved locally. Enter both values to sync.");
+      return;
+    }
+    await syncNow();
+  }
+
+  function rerenderCurrentDataView() {
+    if (!views.home.classList.contains("hidden")) renderHome();
+    else if (!views.subject.classList.contains("hidden")) renderSubject();
+    else if (!views.player.classList.contains("hidden")) renderPlayer();
   }
 
   function saveSubjects() {
@@ -649,6 +935,7 @@
       delBtn.className = "btn btn-danger-outline btn-sm";
       setupTwoTapDelete(delBtn, "Delete", "Confirm?", async () => {
         subj.quizzes = subj.quizzes.filter((q) => q.id !== quiz.id);
+        touchSubject(subj);
         await saveSubjects();
         renderSubject();
         showToast(`Deleted "${quiz.title}".`);
@@ -804,6 +1091,7 @@
     subject.topicStats[question.t] = stats;
 
     const now = Date.now();
+    touchSubject(subject, now);
     const questionId = getWrongBankQuestionId({ q: question.q, o: question.originalO });
     let wrongBankUpdated = false;
     if (session.mode === "normal" && !question.isCorrect) {
@@ -817,7 +1105,8 @@
         ...(typeof question.e === "string" ? { e: question.e } : {}),
         t: question.t,
         streak: 0,
-        dueAt: now
+        dueAt: now,
+        updatedAt: now
       };
       if (index === -1) subject.wrongBank.push(wrongItem);
       else subject.wrongBank[index] = wrongItem;
@@ -826,6 +1115,7 @@
       const bankItem = (subject.wrongBank || []).find((item) => getWrongBankQuestionId(item) === questionId);
       if (bankItem) {
         const normalizedItem = normalizeWrongBankItem(bankItem);
+        normalizedItem.updatedAt = now;
         if (question.isCorrect) {
           normalizedItem.streak++;
           if (normalizedItem.streak >= 3) {
@@ -1069,6 +1359,14 @@ ${JSON.stringify(selected, null, 2)}`;
       }
     });
     els.copyBoosterPromptBtn.addEventListener("click", copyBoosterPrompt);
+    els.cloudSyncStatus.addEventListener("click", syncNow);
+    els.saveCloudSyncBtn.addEventListener("click", saveCloudSyncSettings);
+    document.addEventListener("visibilitychange", () => {
+      if (
+        !document.hidden && state.gistId && state.githubToken &&
+        Date.now() - lastSyncAt > 30_000
+      ) syncNow();
+    });
     if (isExtension) {
       els.autoBackupToggle.addEventListener("change", () => {
         state.autoBackupEnabled = els.autoBackupToggle.checked;
@@ -1115,10 +1413,12 @@ ${JSON.stringify(selected, null, 2)}`;
         return;
       }
 
+      const timestamp = Date.now();
       const newSubj = {
         id: generateId("subj"),
         name,
-        createdAt: Date.now(),
+        createdAt: timestamp,
+        updatedAt: timestamp,
         quizzes: [],
         wrongBank: [],
         topicStats: {}
@@ -1165,10 +1465,12 @@ ${JSON.stringify(selected, null, 2)}`;
           els.pendingQuizError.classList.remove("hidden");
           return;
         }
+        const timestamp = Date.now();
         targetSubject = {
           id: generateId("subj"),
           name: newName,
-          createdAt: Date.now(),
+          createdAt: timestamp,
+          updatedAt: timestamp,
           quizzes: [],
           wrongBank: [],
           topicStats: {}
@@ -1190,14 +1492,17 @@ ${JSON.stringify(selected, null, 2)}`;
         ? `Lecture ${lectureNumber}`
         : `Lecture (${new Date().toLocaleDateString()})`;
 
+      const timestamp = Date.now();
       const newQuiz = {
         id: generateId("quiz"),
         title: quizTitle,
-        createdAt: Date.now(),
+        createdAt: timestamp,
+        updatedAt: timestamp,
         questions
       };
 
       targetSubject.quizzes.unshift(newQuiz);
+      touchSubject(targetSubject, timestamp);
       try {
         await saveSubjects();
       } catch (error) {
@@ -1245,13 +1550,16 @@ ${JSON.stringify(selected, null, 2)}`;
 
       const title =
         els.pasteQuizTitle.value.trim() || `Quiz #${subj.quizzes.length + 1}`;
+      const timestamp = Date.now();
       subj.quizzes.unshift({
         id: generateId("quiz"),
         title,
-        createdAt: Date.now(),
+        createdAt: timestamp,
+        updatedAt: timestamp,
         questions: parsed
       });
 
+      touchSubject(subj, timestamp);
       await saveSubjects();
       closeModal(els.modalPasteJson);
       renderSubject();
@@ -1358,14 +1666,26 @@ ${JSON.stringify(selected, null, 2)}`;
 
         const mode =
           document.querySelector('input[name="import-mode"]:checked')?.value || "merge";
+        const importTimestamp = Date.now();
 
         if (mode === "replace") {
           state.subjects = importedSubjects.map((s) => ({
             id: s.id || generateId("subj"),
             name: s.name,
-            createdAt: s.createdAt || Date.now(),
-            quizzes: s.quizzes || [],
-            wrongBank: (s.wrongBank || []).map(normalizeWrongBankItem),
+            createdAt: s.createdAt || importTimestamp,
+            updatedAt: s.updatedAt || importTimestamp,
+            quizzes: (s.quizzes || []).map((quiz) => {
+              const createdAt = getSafeTimestamp(quiz.createdAt, importTimestamp);
+              return { ...quiz, createdAt, updatedAt: getSafeTimestamp(quiz.updatedAt, createdAt) };
+            }),
+            wrongBank: (s.wrongBank || []).map((item) => {
+              const createdAt = getSafeTimestamp(item.createdAt, importTimestamp);
+              return normalizeWrongBankItem({
+                ...item,
+                createdAt,
+                updatedAt: getSafeTimestamp(item.updatedAt, createdAt)
+              });
+            }),
             topicStats: s.topicStats || {}
           }));
         } else {
@@ -1373,30 +1693,60 @@ ${JSON.stringify(selected, null, 2)}`;
           for (const incoming of importedSubjects) {
             if (incoming.id && byId.has(incoming.id)) {
               const target = byId.get(incoming.id);
+              let targetUpdated = false;
               const existingQuizIds = new Set(target.quizzes.map((q) => q.id));
               for (const q of incoming.quizzes || []) {
-                if (!existingQuizIds.has(q.id)) target.quizzes.push(q);
+                if (!existingQuizIds.has(q.id)) {
+                  const createdAt = getSafeTimestamp(q.createdAt, importTimestamp);
+                  target.quizzes.push({
+                    ...q,
+                    createdAt,
+                    updatedAt: getSafeTimestamp(q.updatedAt, createdAt)
+                  });
+                  existingQuizIds.add(q.id);
+                  targetUpdated = true;
+                }
               }
               if (!Array.isArray(target.wrongBank)) target.wrongBank = [];
               const existingWrong = new Set(target.wrongBank.map(getWrongBankQuestionId));
               for (const w of incoming.wrongBank || []) {
                 const questionId = getWrongBankQuestionId(w);
                 if (!existingWrong.has(questionId)) {
-                  target.wrongBank.push(normalizeWrongBankItem(w));
+                  target.wrongBank.push(normalizeWrongBankItem({
+                    ...w,
+                    createdAt: getSafeTimestamp(w.createdAt, importTimestamp),
+                    updatedAt: getSafeTimestamp(w.updatedAt, importTimestamp)
+                  }));
                   existingWrong.add(questionId);
+                  targetUpdated = true;
                 }
               }
               if (!target.topicStats || typeof target.topicStats !== "object") target.topicStats = {};
               for (const [topic, stats] of Object.entries(incoming.topicStats || {})) {
-                if (!target.topicStats[topic]) target.topicStats[topic] = stats;
+                if (!target.topicStats[topic]) {
+                  target.topicStats[topic] = stats;
+                  targetUpdated = true;
+                }
               }
+              if (targetUpdated) touchSubject(target, importTimestamp);
             } else {
               state.subjects.push({
                 id: incoming.id || generateId("subj"),
                 name: incoming.name,
-                createdAt: incoming.createdAt || Date.now(),
-                quizzes: incoming.quizzes || [],
-                wrongBank: (incoming.wrongBank || []).map(normalizeWrongBankItem),
+                createdAt: incoming.createdAt || importTimestamp,
+                updatedAt: incoming.updatedAt || importTimestamp,
+                quizzes: (incoming.quizzes || []).map((quiz) => {
+                  const createdAt = getSafeTimestamp(quiz.createdAt, importTimestamp);
+                  return { ...quiz, createdAt, updatedAt: getSafeTimestamp(quiz.updatedAt, createdAt) };
+                }),
+                wrongBank: (incoming.wrongBank || []).map((item) => {
+                  const createdAt = getSafeTimestamp(item.createdAt, importTimestamp);
+                  return normalizeWrongBankItem({
+                    ...item,
+                    createdAt,
+                    updatedAt: getSafeTimestamp(item.updatedAt, createdAt)
+                  });
+                }),
                 topicStats: incoming.topicStats || {}
               });
             }
@@ -1440,6 +1790,9 @@ ${JSON.stringify(selected, null, 2)}`;
     await loadStorage();
     els.autoBackupSetting.classList.toggle("hidden", !isExtension);
     els.autoBackupToggle.checked = state.autoBackupEnabled;
+    els.gistIdInput.value = state.gistId;
+    els.githubTokenInput.value = state.githubToken;
+    setCloudSyncStatus(state.gistId && state.githubToken ? "Syncing..." : "Local Only");
     applyTheme(state.theme);
     bindEvents();
     renderHome();
@@ -1447,6 +1800,7 @@ ${JSON.stringify(selected, null, 2)}`;
     if (state.pendingQuiz) {
       openPendingQuizModal();
     }
+    if (state.gistId && state.githubToken) syncNow();
   }
 
   init();
