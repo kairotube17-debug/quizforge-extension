@@ -1,8 +1,7 @@
 /**
  * QuizForge Content Script for Google AI Studio (https://aistudio.google.com/*)
  * 1. Injects a collapsible floating Prompt Injector Toolbar.
- * 2. Watches model responses with MutationObserver for valid {q, o} quiz JSON arrays.
- * 3. Injects an "Open in QuizForge" button to save pendingQuiz and open quizforge.html.
+ * 2. Extracts a quiz from recent model responses only when the user requests it.
  */
 
 (() => {
@@ -312,7 +311,7 @@ SELF-CHECK BEFORE OUTPUT
     });
 
     openLastBtn.addEventListener("click", async () => {
-      const latestQuiz = findLatestVisibleQuiz();
+      const latestQuiz = findLatestQuiz();
       if (!latestQuiz) {
         setStatus("No valid quiz JSON found in this chat.", "qf-err");
         return;
@@ -328,167 +327,12 @@ SELF-CHECK BEFORE OUTPUT
     });
   }
 
-  const TURN_SELECTORS = 'ms-chat-turn, [data-turn-role], .chat-turn-container, [data-message-author-role="assistant"], [data-role="assistant"], .model-prompt-container, ms-cmark-node';
-  const ACTION_CONTROL_RE = /copy|content_copy|thumb[_\s-]*up|thumb[_\s-]*down|thumbs?\s+(?:up|down)|good response|bad response|upvote|downvote|like|dislike/i;
-  const USER_PROMPT_RE = /(?:You are a university professor\b|I am a university professor writing an exam\b|You are a university examiner in a Faculty of Dentistry\b|Generate exactly\s+\d+\s+high-difficulty questions\b|Generate a quiz from (?:the )?attached lecture)/i;
-  const INJECTED_SELECTOR = '[data-qf-injected="true"]';
-
-  function getComposedParent(node) {
-    if (node?.parentElement) return node.parentElement;
-    const root = node?.getRootNode?.();
-    return root?.host || null;
-  }
-
-  function composedClosest(node, selector) {
-    for (let current = node?.nodeType === Node.ELEMENT_NODE ? node : getComposedParent(node); current; current = getComposedParent(current)) {
-      if (current.matches?.(selector)) return current;
-    }
-    return null;
-  }
-
-  function queryAllDeep(root, selector) {
-    const matches = [];
-    const seen = new Set();
-    const visit = (node) => {
-      if (node?.nodeType === Node.ELEMENT_NODE && node.matches(selector) && !seen.has(node)) {
-        seen.add(node);
-        matches.push(node);
-      }
-      if (node?.nodeType === Node.ELEMENT_NODE && node.shadowRoot) visit(node.shadowRoot);
-      for (const child of node?.childNodes || []) visit(child);
-    };
-    visit(root);
-    return matches;
-  }
-
-  function isDeepElementVisible(element) {
-    for (let current = element; current; current = getComposedParent(current)) {
-      if (current.nodeType !== Node.ELEMENT_NODE) continue;
-      if (current.hidden || current.getAttribute("aria-hidden") === "true") return false;
-      const style = window.getComputedStyle(current);
-      if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse" || style.opacity === "0") return false;
-    }
-    return true;
-  }
-
-  function getDeepText(root) {
-    let text = "";
-    const assignedNodes = new Set();
-    const appendBlockBreak = () => {
-      if (text && !/[\s]$/.test(text)) text += "\n";
-    };
-    const visit = (node) => {
-      if (node?.nodeType === Node.TEXT_NODE) {
-        text += node.nodeValue || "";
-        return;
-      }
-      if (node?.nodeType === Node.ELEMENT_NODE) {
-        if (!isDeepElementVisible(node) || /^(SCRIPT|STYLE|NOSCRIPT)$/.test(node.tagName)) return;
-        const style = window.getComputedStyle(node);
-        const isBlock = /^(block|flow-root|flex|grid|table|table-row|table-cell|list-item)/.test(style.display);
-        if (isBlock) appendBlockBreak();
-
-        if (node.localName === "slot") {
-          const assigned = node.assignedNodes({ flatten: true });
-          if (assigned.length) {
-            assigned.forEach((assignedNode) => {
-              assignedNodes.add(assignedNode);
-              visit(assignedNode);
-            });
-          } else {
-            node.childNodes.forEach(visit);
-          }
-        } else if (node.shadowRoot) {
-          node.shadowRoot.childNodes.forEach(visit);
-        } else {
-          node.childNodes.forEach((child) => {
-            if (!assignedNodes.has(child)) visit(child);
-          });
-        }
-
-        if (isBlock) appendBlockBreak();
-        return;
-      }
-      if (node?.nodeType === Node.DOCUMENT_NODE || node?.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
-        node.childNodes.forEach(visit);
-      }
-    };
-    visit(root);
-    return text.trim();
-  }
-
-  function parseContainerQuiz(container) {
-    const text = getDeepText(container);
-    if (!text.includes('"q"') || !text.includes('"o"')) return null;
-    return parseQuizJson(text);
-  }
-
-  function isUserTurn(turn) {
-    if (!turn) return true;
-    if (composedClosest(turn, '[data-turn-role="user"], [data-message-author-role="user"], [data-role="user"]')) return true;
-
-    const text = getDeepText(turn);
-    // A valid quiz wins over prompt-like words inside question text.
-    if (parseQuizJson(text)) return false;
-    return USER_PROMPT_RE.test(text);
-  }
-
-  function getActionControls(root) {
-    const elements = queryAllDeep(root, 'button, [role="button"], mat-icon');
-    const controls = new Set();
-    for (const element of elements) {
-      const label = [
-        element.getAttribute("aria-label") || "",
-        element.getAttribute("title") || "",
-        getDeepText(element)
-      ].join(" ");
-      if (!ACTION_CONTROL_RE.test(label)) continue;
-      const button = composedClosest(element, 'button, [role="button"]');
-      controls.add(button || element);
-    }
-    return Array.from(controls);
-  }
-
-  function getResponseContainers() {
-    const containers = new Set(queryAllDeep(document, TURN_SELECTORS));
-    const actionElements = queryAllDeep(document, 'button, [role="button"], mat-icon')
-      .filter((element) => ACTION_CONTROL_RE.test([
-        element.getAttribute("aria-label") || "",
-        element.getAttribute("title") || "",
-        getDeepText(element)
-      ].join(" ")));
-
-    for (const action of actionElements) {
-      let ancestor = getComposedParent(action);
-      for (let depth = 0; ancestor && depth < 10 && ancestor !== document.body; depth += 1, ancestor = getComposedParent(ancestor)) {
-        if (ancestor.matches?.(TURN_SELECTORS)) {
-          containers.add(ancestor);
-          break;
-        }
-        if (!isUserTurn(ancestor) && parseContainerQuiz(ancestor)) {
-          containers.add(ancestor);
-          break;
-        }
-      }
-    }
-
-    return Array.from(containers)
-      .filter((turn) => !isUserTurn(turn))
-      .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
-  }
-
-  function isVisibleResponse(container) {
-    if (!container || !container.isConnected || isUserTurn(container) || !isDeepElementVisible(container)) return false;
-    const rect = container.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0;
-  }
-
-  function findLatestVisibleQuiz() {
-    const containers = getResponseContainers();
-    for (let index = containers.length - 1; index >= 0; index -= 1) {
-      const container = containers[index];
-      if (!isVisibleResponse(container)) continue;
-      const parsed = parseContainerQuiz(container);
+  function findLatestQuiz() {
+    const turns = document.querySelectorAll('ms-chat-turn, [data-turn-role="model"]');
+    const firstRecentIndex = Math.max(0, turns.length - 3);
+    for (let index = turns.length - 1; index >= firstRecentIndex; index -= 1) {
+      const text = turns[index].innerText || "";
+      const parsed = parseQuizJson(text);
       if (parsed) return parsed;
     }
     return null;
@@ -511,116 +355,6 @@ SELF-CHECK BEFORE OUTPUT
     }));
   }
 
-  function findActionBar(container) {
-    const controls = getActionControls(container);
-    if (controls.length < 2) return null;
-    let ancestor = getComposedParent(controls[0]);
-    for (let depth = 0; ancestor && depth < 10 && ancestor !== container; depth += 1, ancestor = getComposedParent(ancestor)) {
-      const containedControls = getActionControls(ancestor);
-      if (containedControls.length >= 2 && controls.every((control) => {
-        for (let current = control; current; current = getComposedParent(current)) {
-          if (current === ancestor) return true;
-          if (current === container) break;
-        }
-        return false;
-      })) return ancestor;
-    }
-    return null;
-  }
-
-  function styleShadowLaunchButton(button) {
-    Object.assign(button.style, {
-      minHeight: "32px",
-      margin: "0 0 0 8px",
-      padding: "6px 10px",
-      border: "1px solid #0099ff",
-      borderRadius: "7px",
-      background: "#0099ff",
-      color: "#ffffff",
-      font: "600 12px Roboto, Arial, sans-serif",
-      whiteSpace: "nowrap",
-      cursor: "pointer"
-    });
-  }
-
-  function makeLaunchButton(container, parsed) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "qf-launch-btn qf-launch-inline";
-    button.textContent = "Open in QuizForge";
-    button.setAttribute("data-qf-injected", "true");
-    button.addEventListener("click", () => {
-      const freshParsed = parseContainerQuiz(container) || parsed;
-      saveAndOpenQuiz(freshParsed).catch((error) => {
-        console.error("Unable to save pending QuizForge quiz:", error);
-      });
-    });
-    return button;
-  }
-
-  function appendFallbackLaunch(container, button) {
-    const wrap = document.createElement("div");
-    wrap.className = "qf-launch-wrap";
-    wrap.setAttribute("data-qf-injected", "true");
-    wrap.appendChild(button);
-
-    const root = container.shadowRoot || container;
-    if (root instanceof ShadowRoot || root.getRootNode() instanceof ShadowRoot) {
-      Object.assign(wrap.style, {
-        display: "flex",
-        alignItems: "center",
-        marginTop: "12px",
-        padding: "8px",
-        border: "1px solid #2e323b",
-        borderRadius: "9px",
-        background: "#1b1d22"
-      });
-      styleShadowLaunchButton(button);
-    }
-    root.appendChild(wrap);
-  }
-
-  function scanResponsesForQuizJson() {
-    const containers = getResponseContainers();
-    for (const container of containers) {
-      if (queryAllDeep(container, INJECTED_SELECTOR).length || composedClosest(getComposedParent(container), INJECTED_SELECTOR)) continue;
-      const containingTurn = composedClosest(getComposedParent(container), TURN_SELECTORS);
-      if (containingTurn && queryAllDeep(containingTurn, INJECTED_SELECTOR).length) continue;
-      const parsed = parseContainerQuiz(container);
-      if (!parsed) continue;
-
-      const button = makeLaunchButton(container, parsed);
-      const actionBar = findActionBar(container);
-      if (actionBar) {
-        if (actionBar.getRootNode() instanceof ShadowRoot) styleShadowLaunchButton(button);
-        actionBar.appendChild(button);
-      }
-      else appendFallbackLaunch(container, button);
-    }
-  }
-
-  function startObserver() {
-    let debounceTimer = null;
-    const observer = new MutationObserver(() => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        injectToolbar();
-        scanResponsesForQuizJson();
-      }, 450);
-    });
-
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      characterData: true
-    });
-
-    setInterval(() => {
-      injectToolbar();
-      scanResponsesForQuizJson();
-    }, 2000);
-  }
-
   // Initialize
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") return;
@@ -632,6 +366,4 @@ SELF-CHECK BEFORE OUTPUT
   });
   injectToolbar();
   loadSavedSubjects();
-  scanResponsesForQuizJson();
-  startObserver();
 })();
