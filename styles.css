@@ -208,6 +208,37 @@ body {
   margin-bottom: 24px;
 }
 
+.active-session-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin-bottom: 22px;
+  padding: 20px 24px;
+  border-color: rgba(6, 182, 212, 0.45);
+  background: linear-gradient(120deg, rgba(124, 58, 237, 0.17), rgba(6, 182, 212, 0.12));
+}
+
+.active-session-card h2 {
+  margin: 0;
+  font-size: 19px;
+}
+
+.active-session-eyebrow {
+  color: var(--accent-cyan);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.active-session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .header-with-back {
   display: flex;
   flex-direction: column;
@@ -428,10 +459,59 @@ body {
   font-size: 20px;
 }
 
+.due-count-text {
+  margin: 5px 0 0;
+  color: var(--accent-cyan);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.due-stat-pill {
+  background: rgba(6, 182, 212, 0.15);
+  color: var(--accent-cyan);
+}
+
 .wrong-bank-actions {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.topic-accuracy-section {
+  margin-top: 24px;
+}
+
+.topic-accuracy-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.topic-accuracy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 16px;
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  background: var(--glass-bg);
+}
+
+.topic-accuracy-name {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.topic-accuracy-meta {
+  margin-top: 3px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.topic-accuracy-row .btn {
+  flex-shrink: 0;
 }
 
 /* Quizzes List */

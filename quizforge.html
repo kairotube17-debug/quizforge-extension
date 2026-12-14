@@ -45,6 +45,18 @@
         <button type="button" id="open-add-subject-btn" class="btn btn-primary">+ Add Subject</button>
       </div>
 
+      <section id="active-session-card" class="glass-card active-session-card hidden" aria-label="Active quiz">
+        <div>
+          <div class="active-session-eyebrow">Quiz in progress</div>
+          <h2>Resume Active Quiz</h2>
+          <p id="active-session-summary" class="muted-text"></p>
+        </div>
+        <div class="active-session-actions">
+          <button type="button" id="resume-active-session-btn" class="btn btn-primary">Resume</button>
+          <button type="button" id="discard-active-session-btn" class="btn btn-ghost">Discard</button>
+        </div>
+      </section>
+
       <div id="subjects-grid" class="subjects-grid"></div>
 
       <div id="home-empty-state" class="empty-state glass-card hidden">
@@ -73,13 +85,19 @@
         <div class="wrong-bank-info">
           <div class="wrong-bank-badge">Wrong-Answer Bank</div>
           <h2 id="wrong-bank-count-title">0 Questions to Review</h2>
-          <p class="muted-text">Missed questions from quizzes are automatically saved here. Answer them correctly in retry mode to clear them.</p>
+          <p id="wrong-bank-due-count" class="due-count-text">0 due for review</p>
+          <p class="muted-text">Missed questions stay here until mastered through three successful spaced retries.</p>
         </div>
         <div class="wrong-bank-actions">
           <button type="button" id="retry-bank-btn" class="btn btn-primary">Retry Wrong Questions</button>
-          <button type="button" id="clear-bank-btn" class="btn btn-danger-outline">Clear Bank</button>
+          <button type="button" id="copy-booster-prompt-btn" class="btn btn-ghost">Copy Booster Prompt</button>
         </div>
       </div>
+
+      <section id="topic-accuracy-section" class="topic-accuracy-section hidden">
+        <h3 class="sub-heading">Topic Accuracy</h3>
+        <div id="topic-accuracy-list" class="topic-accuracy-list"></div>
+      </section>
 
       <h3 class="sub-heading">Saved Quizzes</h3>
       <div id="quizzes-list" class="quizzes-list"></div>
@@ -243,6 +261,14 @@
           <h3>Export Data</h3>
           <p class="muted-text">Download all subjects, saved quizzes, and wrong-answer banks as a JSON backup file.</p>
           <button type="button" id="export-backup-btn" class="btn btn-primary">Export Backup JSON</button>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="settings-block">
+          <h3>Disk Auto-Backup</h3>
+          <p class="muted-text">Link a local JSON file to keep an updated copy of your QuizForge data.</p>
+          <button type="button" id="link-auto-backup-btn" class="btn btn-ghost">Link Auto-Backup File</button>
         </div>
 
         <hr class="divider" />

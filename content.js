@@ -44,7 +44,7 @@
       ? "Mix ~70% 4-option multiple choice and ~30% True/False questions."
       : "All questions must be 4-option multiple choice.";
 
-    return `I am a university professor writing an exam for my students. From the attached lecture file, create exactly ${n} high-difficulty questions. Rules: professional academic/university exam style focusing on deep understanding and 'between the lines' details. Use ONLY the provided slides; strictly no external information or internet data. Clear, simple, uncomplicated English. No explanations or definitions in parentheses. Do not ask about small text inside diagrams. Shuffle the questions; do NOT follow the slide order. ${tfRule} Answers must be extremely concise (maximum 5-8 words) and copied verbatim as stated in the lecture, with no paraphrasing. Output ONLY a raw valid JSON array with no extra text: [{"q": "question text", "o": ["exact correct answer", "plausible distractor 1", "plausible distractor 2", "plausible distractor 3"]}] (for True/False use 2 options in "o" with the correct one first).`;
+    return `I am a university professor writing an exam for my students. From the attached lecture file, create exactly ${n} high-difficulty questions. Rules: professional academic/university exam style focusing on deep understanding and 'between the lines' details. Use ONLY the provided slides; strictly no external information or internet data. Clear, simple, uncomplicated English. No explanations or definitions in parentheses. Do not ask about small text inside diagrams. Shuffle the questions; do NOT follow the slide order. ${tfRule} Answers must be extremely concise (maximum 5-8 words) and copied verbatim as stated in the lecture, with no paraphrasing. Include "t" as the lecture section or heading (maximum 6 words). Output ONLY a raw valid JSON array with no extra text: [{"q": "question text", "o": ["exact correct answer", "plausible distractor 1", "plausible distractor 2", "plausible distractor 3"], "t": "Lecture heading"}] (for True/False use 2 options in "o" with the correct one first).`;
   }
 
   function buildOralBiologyPrompt(questionCount) {
@@ -58,7 +58,7 @@ OUTPUT
 - Generate exactly ${n} questions = ${mcqCount} MCQ (4 options) + ${tfCount} True/False (True, False).
 - Shuffle: never follow slide order. If several lectures are attached, mix them and give each lecture a fair share of questions.
 - Explanation per question ("e"): max 2 short lines = lecture heading + the trap used.
-- Output ONLY a raw valid JSON array immediately with no intro, no meta-talk, and no markdown outside the JSON: [{"q": "question text", "o": ["correct answer", "distractor 1", "distractor 2", "distractor 3"], "e": "Lecture heading + trap used (max 2 short lines)"}] (for True/False use 2 options in "o" with the correct one first).
+- Output ONLY a raw valid JSON array immediately with no intro, no meta-talk, and no markdown outside the JSON: [{"q": "question text", "o": ["correct answer", "distractor 1", "distractor 2", "distractor 3"], "e": "Lecture heading + trap used (max 2 short lines)", "t": "Lecture section or heading (max 6 words)"}] (for True/False use 2 options in "o" with the correct one first).
 
 SCOPE
 - Use ONLY the attached lecture(s) for facts, correct answers and distractors. No outside information, even if you know it is true.

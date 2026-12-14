@@ -5,7 +5,8 @@
   "description": "Generate high-difficulty academic quizzes in Google AI Studio and practice them interactively in QuizForge.",
   "permissions": [
     "storage",
-    "tabs"
+    "tabs",
+    "unlimitedStorage"
   ],
   "host_permissions": [
     "https://aistudio.google.com/*"

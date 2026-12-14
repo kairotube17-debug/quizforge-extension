@@ -8,7 +8,8 @@
   const STORAGE_KEYS = {
     SUBJECTS: "subjects",
     THEME: "theme",
-    PENDING_QUIZ: "pendingQuiz"
+    PENDING_QUIZ: "pendingQuiz",
+    ACTIVE_SESSION: "activeSession"
   };
 
   // App State
@@ -19,6 +20,10 @@
     pendingQuiz: null,
     session: null // active quiz session
   };
+  let answerSavePromise = Promise.resolve();
+  let sessionSavePromise = Promise.resolve();
+  let backupWriteQueue = Promise.resolve();
+  let backupHandlePromise = null;
 
   // DOM References
   const views = {
@@ -39,15 +44,22 @@
     // Home
     subjectsGrid: document.getElementById("subjects-grid"),
     homeEmptyState: document.getElementById("home-empty-state"),
+    activeSessionCard: document.getElementById("active-session-card"),
+    activeSessionSummary: document.getElementById("active-session-summary"),
+    resumeActiveSessionBtn: document.getElementById("resume-active-session-btn"),
+    discardActiveSessionBtn: document.getElementById("discard-active-session-btn"),
 
     // Subject
     subjectViewTitle: document.getElementById("subject-view-title"),
     subjectViewMeta: document.getElementById("subject-view-meta"),
     wrongBankCountTitle: document.getElementById("wrong-bank-count-title"),
+    wrongBankDueCount: document.getElementById("wrong-bank-due-count"),
     retryBankBtn: document.getElementById("retry-bank-btn"),
-    clearBankBtn: document.getElementById("clear-bank-btn"),
+    copyBoosterPromptBtn: document.getElementById("copy-booster-prompt-btn"),
     quizzesList: document.getElementById("quizzes-list"),
     subjectEmptyState: document.getElementById("subject-empty-state"),
+    topicAccuracySection: document.getElementById("topic-accuracy-section"),
+    topicAccuracyList: document.getElementById("topic-accuracy-list"),
 
     // Player
     playerModePill: document.getElementById("player-mode-pill"),
@@ -98,6 +110,7 @@
     pasteJsonError: document.getElementById("paste-json-error"),
 
     modalSettings: document.getElementById("modal-settings"),
+    linkAutoBackupBtn: document.getElementById("link-auto-backup-btn"),
     exportBackupBtn: document.getElementById("export-backup-btn"),
     importFileInput: document.getElementById("import-file-input"),
     importStatus: document.getElementById("import-status")
@@ -114,6 +127,42 @@
       String(value ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
     const options = Array.isArray(item.o) ? item.o.map(normalize).sort() : [];
     return JSON.stringify([normalize(item.q), options]);
+  }
+
+  function getQuestionTopic(topic) {
+    return typeof topic === "string" && topic.trim() ? topic.trim() : "Untagged";
+  }
+
+  function normalizeWrongBankItem(item) {
+    const question = item && typeof item === "object" ? item : {};
+    const streak = Number(question.streak);
+    const dueAt = Number(question.dueAt);
+    return {
+      ...question,
+      o: Array.isArray(question.o) ? question.o : [],
+      t: getQuestionTopic(question.t),
+      streak: Number.isFinite(streak) ? Math.max(0, Math.floor(streak)) : 0,
+      dueAt: Number.isFinite(dueAt) ? dueAt : 0
+    };
+  }
+
+  function normalizeSubject(subject) {
+    subject = subject && typeof subject === "object" ? subject : {};
+    return {
+      ...subject,
+      quizzes: Array.isArray(subject.quizzes) ? subject.quizzes : [],
+      wrongBank: Array.isArray(subject.wrongBank) ? subject.wrongBank.map(normalizeWrongBankItem) : [],
+      topicStats: subject.topicStats && typeof subject.topicStats === "object" && !Array.isArray(subject.topicStats)
+        ? subject.topicStats
+        : {}
+    };
+  }
+
+  function getDueCount(subject, now = Date.now()) {
+    return (subject.wrongBank || []).filter((item) => {
+      const dueAt = Number(item.dueAt);
+      return (Number.isFinite(dueAt) ? dueAt : 0) <= now;
+    }).length;
   }
 
   function shuffleArray(arr) {
@@ -134,9 +183,100 @@
   }
 
   // Storage helpers
+  function openBackupDatabase() {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open("quizforge_handles", 1);
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains("handles")) {
+          request.result.createObjectStore("handles");
+        }
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error || new Error("Unable to open backup handle storage."));
+    });
+  }
+
+  function getLinkedBackupHandle() {
+    if (!backupHandlePromise) {
+      backupHandlePromise = openBackupDatabase().then((database) => new Promise((resolve, reject) => {
+        const request = database.transaction("handles", "readonly").objectStore("handles").get("autoBackup");
+        request.onsuccess = () => {
+          database.close();
+          resolve(request.result || null);
+        };
+        request.onerror = () => {
+          database.close();
+          reject(request.error || new Error("Unable to read backup file handle."));
+        };
+      }));
+    }
+    return backupHandlePromise;
+  }
+
+  function storeLinkedBackupHandle(handle) {
+    return openBackupDatabase().then((database) => new Promise((resolve, reject) => {
+      const transaction = database.transaction("handles", "readwrite");
+      transaction.objectStore("handles").put(handle, "autoBackup");
+      transaction.oncomplete = () => {
+        database.close();
+        backupHandlePromise = Promise.resolve(handle);
+        resolve();
+      };
+      transaction.onerror = () => {
+        database.close();
+        reject(transaction.error || new Error("Unable to save backup file handle."));
+      };
+      transaction.onabort = () => {
+        database.close();
+        reject(transaction.error || new Error("Backup file handle storage was aborted."));
+      };
+    }));
+  }
+
+  function createBackupPayload() {
+    return {
+      app: "QuizForge",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      subjects: state.subjects,
+      wrongBank: state.subjects.flatMap((subject) =>
+        (subject.wrongBank || []).map((item) => ({ ...item, subjectId: subject.id }))
+      ),
+      topicStats: Object.fromEntries(state.subjects.map((subject) => [subject.id, subject.topicStats || {}])),
+      activeSession: state.session
+    };
+  }
+
+  async function writeLinkedBackup() {
+    try {
+      const handle = await getLinkedBackupHandle();
+      if (!handle || await handle.queryPermission({ mode: "readwrite" }) !== "granted") return;
+      const writable = await handle.createWritable();
+      await writable.write(JSON.stringify(createBackupPayload(), null, 2));
+      await writable.close();
+    } catch {
+      // Disk backups are best-effort; local extension storage remains authoritative.
+    }
+  }
+
+  function scheduleDiskBackup() {
+    backupWriteQueue = backupWriteQueue.catch(() => {}).then(writeLinkedBackup);
+    return backupWriteQueue;
+  }
+
   function storageSet(values) {
     return new Promise((resolve, reject) => {
       chrome.storage.local.set(values, () => {
+        const error = chrome.runtime.lastError;
+        if (error) reject(new Error(error.message));
+        else scheduleDiskBackup().then(resolve, resolve);
+      });
+    });
+  }
+
+  function storageRemove(key) {
+    return new Promise((resolve, reject) => {
+      chrome.storage.local.remove(key, () => {
         const error = chrome.runtime.lastError;
         if (error) reject(new Error(error.message));
         else resolve();
@@ -147,11 +287,19 @@
   function loadStorage() {
     return new Promise((resolve) => {
       chrome.storage.local.get(
-        [STORAGE_KEYS.SUBJECTS, STORAGE_KEYS.THEME, STORAGE_KEYS.PENDING_QUIZ],
+        [STORAGE_KEYS.SUBJECTS, STORAGE_KEYS.THEME, STORAGE_KEYS.PENDING_QUIZ, STORAGE_KEYS.ACTIVE_SESSION],
         (data) => {
-          state.subjects = Array.isArray(data.subjects) ? data.subjects : [];
+          state.subjects = Array.isArray(data.subjects) ? data.subjects.map(normalizeSubject) : [];
           state.theme = data.theme === "light" ? "light" : "dark";
           state.pendingQuiz = data.pendingQuiz || null;
+          const activeSession = data[STORAGE_KEYS.ACTIVE_SESSION];
+          state.session = activeSession && Array.isArray(activeSession.questions) && activeSession.questions.length > 0 &&
+            state.subjects.some((subject) => subject.id === activeSession.subjectId)
+            ? activeSession
+            : null;
+          if (activeSession && !state.session) {
+            storageRemove(STORAGE_KEYS.ACTIVE_SESSION).then(scheduleDiskBackup).catch(() => {});
+          }
           resolve();
         }
       );
@@ -163,17 +311,62 @@
   }
 
   function clearPendingQuiz() {
-    return new Promise((resolve, reject) => {
-      chrome.storage.local.remove(STORAGE_KEYS.PENDING_QUIZ, () => {
-        const error = chrome.runtime.lastError;
-        if (error) {
-          reject(new Error(error.message));
-          return;
-        }
-        state.pendingQuiz = null;
-        resolve();
-      });
+    return storageRemove(STORAGE_KEYS.PENDING_QUIZ).then(() => {
+      state.pendingQuiz = null;
     });
+  }
+
+  function saveActiveSession() {
+    return storageSet({ [STORAGE_KEYS.ACTIVE_SESSION]: state.session });
+  }
+
+  async function clearActiveSession() {
+    await sessionSavePromise.catch(() => {});
+    await storageRemove(STORAGE_KEYS.ACTIVE_SESSION);
+    state.session = null;
+    await scheduleDiskBackup();
+  }
+
+  function persistSession() {
+    sessionSavePromise = saveActiveSession();
+    sessionSavePromise.catch((error) => console.error("Unable to save active quiz session:", error));
+    return sessionSavePromise;
+  }
+
+  function persistAnswerState() {
+    answerSavePromise = storageSet({
+      [STORAGE_KEYS.SUBJECTS]: state.subjects,
+      [STORAGE_KEYS.ACTIVE_SESSION]: state.session
+    });
+    sessionSavePromise = answerSavePromise;
+    answerSavePromise.catch((error) => console.error("Unable to save answer progress:", error));
+    return answerSavePromise;
+  }
+
+  async function linkAutoBackupFile() {
+    if (typeof window.showSaveFilePicker !== "function") {
+      showToast("This browser does not support linking an auto-backup file.");
+      return;
+    }
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: "quizforge-backup.json",
+        types: [{ description: "QuizForge JSON backup", accept: { "application/json": [".json"] } }]
+      });
+      let permission = await handle.queryPermission({ mode: "readwrite" });
+      if (permission !== "granted" && typeof handle.requestPermission === "function") {
+        permission = await handle.requestPermission({ mode: "readwrite" });
+      }
+      if (permission !== "granted") {
+        showToast("Read/write permission was not granted for the backup file.");
+        return;
+      }
+      await storeLinkedBackupHandle(handle);
+      await scheduleDiskBackup();
+      showToast("Auto-backup linked. QuizForge will update this file after data changes.");
+    } catch (error) {
+      if (error.name !== "AbortError") showToast(`Unable to link backup file: ${error.message}`);
+    }
   }
 
   function createExplanationElement(text, className = "") {
@@ -251,6 +444,13 @@
     state.currentSubjectId = null;
     showView("home");
 
+    const hasActiveSession = Boolean(state.session && Array.isArray(state.session.questions));
+    els.activeSessionCard.classList.toggle("hidden", !hasActiveSession);
+    if (hasActiveSession) {
+      const current = Math.min(state.session.currentIndex + 1, state.session.questions.length);
+      els.activeSessionSummary.textContent = `${state.session.title} • Question ${current} of ${state.session.questions.length}`;
+    }
+
     els.subjectsGrid.innerHTML = "";
     if (state.subjects.length === 0) {
       els.homeEmptyState.classList.remove("hidden");
@@ -261,9 +461,11 @@
     for (const subj of state.subjects) {
       const quizCount = (subj.quizzes || []).length;
       const wrongCount = (subj.wrongBank || []).length;
+      const dueCount = getDueCount(subj);
 
       const card = document.createElement("div");
       card.className = "glass-card subject-card";
+      card.dataset.subjectId = subj.id;
 
       const top = document.createElement("div");
       const title = document.createElement("h3");
@@ -281,7 +483,11 @@
       wrongPill.className = "stat-pill" + (wrongCount > 0 ? " has-wrong" : "");
       wrongPill.textContent = `${wrongCount} wrong bank`;
 
-      stats.append(quizPill, wrongPill);
+      const duePill = document.createElement("span");
+      duePill.className = "stat-pill due-stat-pill";
+      duePill.textContent = `${dueCount} due`;
+
+      stats.append(quizPill, wrongPill, duePill);
       top.append(title, stats);
 
       const footer = document.createElement("div");
@@ -313,10 +519,88 @@
     }
   }
 
+  function refreshDueCounts() {
+    els.subjectsGrid.querySelectorAll(".subject-card").forEach((card) => {
+      const subject = state.subjects.find((item) => item.id === card.dataset.subjectId);
+      const duePill = card.querySelector(".due-stat-pill");
+      if (subject && duePill) duePill.textContent = `${getDueCount(subject)} due`;
+    });
+    const subject = getCurrentSubject();
+    if (subject && !views.subject.classList.contains("hidden")) {
+      els.wrongBankDueCount.textContent = `${getDueCount(subject)} due for review`;
+    }
+  }
+
   // Open & Render Subject View
   function openSubject(subjectId) {
     state.currentSubjectId = subjectId;
     renderSubject();
+  }
+
+  function getTopicQuestions(subject, topic) {
+    const candidates = [
+      ...(subject.quizzes || []).flatMap((quiz) => quiz.questions || []),
+      ...(subject.wrongBank || [])
+    ];
+    const found = new Map();
+    for (const item of candidates) {
+      if (getQuestionTopic(item.t) !== topic || !Array.isArray(item.o)) continue;
+      const id = getWrongBankQuestionId(item);
+      if (!found.has(id)) {
+        found.set(id, {
+          q: item.q,
+          o: item.o,
+          ...(typeof item.e === "string" ? { e: item.e } : {}),
+          t: topic
+        });
+      }
+    }
+    return [...found.values()];
+  }
+
+  function renderTopicAccuracy(subject) {
+    const topics = Object.entries(subject.topicStats || {})
+      .map(([topic, stats]) => ({
+        topic,
+        seen: Number(stats?.seen) || 0,
+        correct: Number(stats?.correct) || 0
+      }))
+      .filter((item) => item.seen >= 3)
+      .map((item) => ({ ...item, accuracy: item.correct / item.seen }))
+      .sort((a, b) => a.accuracy - b.accuracy || a.topic.localeCompare(b.topic));
+
+    els.topicAccuracyList.innerHTML = "";
+    els.topicAccuracySection.classList.toggle("hidden", topics.length === 0);
+    for (const item of topics) {
+      const row = document.createElement("div");
+      row.className = "topic-accuracy-row";
+      const info = document.createElement("div");
+      const name = document.createElement("h4");
+      name.className = "topic-accuracy-name";
+      name.textContent = item.topic;
+      const meta = document.createElement("div");
+      meta.className = "topic-accuracy-meta";
+      meta.textContent = `${Math.round(item.accuracy * 100)}% accuracy • ${item.seen} answered`;
+      info.append(name, meta);
+
+      const questions = getTopicQuestions(subject, item.topic);
+      const drillBtn = document.createElement("button");
+      drillBtn.type = "button";
+      drillBtn.className = "btn btn-ghost btn-sm";
+      drillBtn.textContent = "Drill";
+      drillBtn.disabled = questions.length === 0;
+      drillBtn.addEventListener("click", () => {
+        if (!questions.length) return;
+        startQuizSession({
+          subjectId: subject.id,
+          title: `${item.topic} — Topic Drill`,
+          rawQuestions: questions,
+          mode: "practice"
+        });
+      });
+      row.append(info, drillBtn);
+      els.topicAccuracyList.appendChild(row);
+    }
   }
 
   function renderSubject() {
@@ -328,26 +612,19 @@
     showView("subject");
 
     const quizzes = subj.quizzes || [];
-    const wrongBank = subj.wrongBank || [];
+    subj.wrongBank = (subj.wrongBank || []).map(normalizeWrongBankItem);
+    subj.topicStats = subj.topicStats || {};
+    const wrongBank = subj.wrongBank;
 
     els.subjectViewTitle.textContent = subj.name;
     els.subjectViewMeta.textContent = `${quizzes.length} saved ${quizzes.length === 1 ? "quiz" : "quizzes"}`;
 
     els.wrongBankCountTitle.textContent = `${wrongBank.length} ${wrongBank.length === 1 ? "Question" : "Questions"} to Review`;
+    els.wrongBankDueCount.textContent = `${getDueCount(subj)} due for review`;
     els.retryBankBtn.disabled = wrongBank.length === 0;
+    els.copyBoosterPromptBtn.classList.toggle("hidden", wrongBank.length === 0);
 
-    // Reset Clear Bank button cleanly
-    const newClearBtn = els.clearBankBtn.cloneNode(true);
-    els.clearBankBtn.replaceWith(newClearBtn);
-    els.clearBankBtn = newClearBtn;
-    els.clearBankBtn.disabled = wrongBank.length === 0;
-    els.clearBankBtn.className = "btn btn-danger-outline";
-    setupTwoTapDelete(els.clearBankBtn, "Clear Bank", "Tap again to clear", async () => {
-      subj.wrongBank = [];
-      await saveSubjects();
-      renderSubject();
-      showToast("Wrong-Answer Bank cleared.");
-    });
+    renderTopicAccuracy(subj);
 
     els.quizzesList.innerHTML = "";
     if (quizzes.length === 0) {
@@ -406,14 +683,30 @@
 
   // Quiz Player
   function startQuizSession({ subjectId, title, rawQuestions, mode }) {
-    const shuffledQuestions = shuffleArray(rawQuestions).map((item) => {
+    const now = Date.now();
+    const preparedQuestions = mode === "retry"
+      ? rawQuestions.map(normalizeWrongBankItem).filter((item) => item.o.length >= 2)
+      : rawQuestions.map((item) => ({ ...item, t: getQuestionTopic(item.t) }));
+    if (preparedQuestions.length === 0) {
+      showToast("No valid questions are available to start this quiz.");
+      return;
+    }
+    const shuffledQuestions = (mode === "retry"
+      ? [
+          ...shuffleArray(preparedQuestions.filter((item) => item.dueAt <= now)),
+          ...shuffleArray(preparedQuestions.filter((item) => item.dueAt > now))
+        ]
+      : shuffleArray(preparedQuestions)
+    ).map((item) => {
       const correctAnswer = item.o[0];
       const shuffledOptions = shuffleArray(item.o);
       return {
         q: item.q,
         ...(typeof item.e === "string" ? { e: item.e } : {}),
-        ...(Object.prototype.hasOwnProperty.call(item, "t") ? { t: item.t } : {}),
+        t: getQuestionTopic(item.t),
         originalO: item.o,
+        streak: item.streak || 0,
+        dueAt: item.dueAt || 0,
         correctAnswer,
         options: shuffledOptions,
         selectedAnswer: null,
@@ -421,15 +714,17 @@
       };
     });
 
+    answerSavePromise = Promise.resolve();
     state.currentSubjectId = subjectId;
     state.session = {
       subjectId,
       title,
-      mode, // "normal" | "retry"
+      mode, // "normal" | "retry" | "practice"
       questions: shuffledQuestions,
       currentIndex: 0
     };
 
+    persistSession();
     showView("player");
     renderPlayer();
   }
@@ -503,6 +798,8 @@
         btn.addEventListener("click", () => {
           current.selectedAnswer = optText;
           current.isCorrect = optText === current.correctAnswer;
+          recordQuestionAnswer(session, current);
+          persistAnswerState();
           renderPlayer();
         });
       }
@@ -515,61 +812,83 @@
     els.nextQuestionBtn.textContent = idx === total - 1 ? "Finish Quiz ✓" : "Next →";
   }
 
+  function recordQuestionAnswer(session, question) {
+    const subject = state.subjects.find((item) => item.id === session.subjectId);
+    if (!subject) return;
+
+    question.t = getQuestionTopic(question.t);
+    if (!subject.topicStats || typeof subject.topicStats !== "object") subject.topicStats = {};
+    const storedStats = subject.topicStats[question.t];
+    const stats = storedStats && typeof storedStats === "object" ? storedStats : { seen: 0, correct: 0 };
+    stats.seen = (Number(stats.seen) || 0) + 1;
+    stats.correct = (Number(stats.correct) || 0) + (question.isCorrect ? 1 : 0);
+    subject.topicStats[question.t] = stats;
+
+    const now = Date.now();
+    const questionId = getWrongBankQuestionId({ q: question.q, o: question.originalO });
+    if (session.mode === "normal" && !question.isCorrect) {
+      if (!Array.isArray(subject.wrongBank)) subject.wrongBank = [];
+      const index = subject.wrongBank.findIndex((item) => getWrongBankQuestionId(item) === questionId);
+      const existing = index === -1 ? {} : normalizeWrongBankItem(subject.wrongBank[index]);
+      const wrongItem = {
+        ...existing,
+        q: question.q,
+        o: question.originalO,
+        ...(typeof question.e === "string" ? { e: question.e } : {}),
+        t: question.t,
+        streak: 0,
+        dueAt: now
+      };
+      if (index === -1) subject.wrongBank.push(wrongItem);
+      else subject.wrongBank[index] = wrongItem;
+    } else if (session.mode === "retry") {
+      const bankItem = (subject.wrongBank || []).find((item) => getWrongBankQuestionId(item) === questionId);
+      if (bankItem) {
+        const normalizedItem = normalizeWrongBankItem(bankItem);
+        if (question.isCorrect) {
+          normalizedItem.streak++;
+          if (normalizedItem.streak >= 3) {
+            subject.wrongBank = subject.wrongBank.filter((item) => getWrongBankQuestionId(item) !== questionId);
+          } else {
+            normalizedItem.dueAt = now + [1, 3][normalizedItem.streak - 1] * 86400000;
+            subject.wrongBank[subject.wrongBank.indexOf(bankItem)] = normalizedItem;
+          }
+        } else {
+          normalizedItem.streak = 0;
+          normalizedItem.dueAt = now;
+          subject.wrongBank[subject.wrongBank.indexOf(bankItem)] = normalizedItem;
+        }
+      }
+    }
+  }
+
   async function finishQuizSession() {
     const session = state.session;
     if (!session) return;
 
-    const subj = state.subjects.find((s) => s.id === session.subjectId);
+    try {
+      await answerSavePromise;
+    } catch (error) {
+      showToast(`Unable to save quiz progress: ${error.message}`);
+      return;
+    }
+
     const total = session.questions.length;
     const correctQuestions = session.questions.filter((q) => q.isCorrect);
     const missedQuestions = session.questions.filter((q) => !q.isCorrect);
+    const subject = state.subjects.find((item) => item.id === session.subjectId);
+    const bankNote = session.mode === "practice"
+      ? "Practice complete. Wrong-Answer Bank unchanged."
+      : session.mode === "retry"
+        ? `Spaced review updated. ${subject?.wrongBank?.length || 0} items remain in the Wrong-Answer Bank.`
+        : missedQuestions.length > 0
+          ? "Missed questions were added to the Wrong-Answer Bank."
+          : "Perfect score! No questions were added to the Wrong-Answer Bank.";
 
-    let bankNote = "";
-    if (subj) {
-      if (!Array.isArray(subj.wrongBank)) subj.wrongBank = [];
-
-      if (session.mode === "normal") {
-        // Add missed questions to wrongBank, deduplicated by question and options
-        const existingByQuestion = new Map(
-          subj.wrongBank.map((item) => [getWrongBankQuestionId(item), item])
-        );
-        let added = 0;
-        for (const m of missedQuestions) {
-          const questionId = getWrongBankQuestionId({ q: m.q, o: m.originalO });
-          const existing = existingByQuestion.get(questionId);
-          if (!existing) {
-            const wrongItem = {
-              q: m.q,
-              o: m.originalO,
-              ...(typeof m.e === "string" ? { e: m.e } : {}),
-              ...(Object.prototype.hasOwnProperty.call(m, "t") ? { t: m.t } : {})
-            };
-            subj.wrongBank.push(wrongItem);
-            existingByQuestion.set(questionId, wrongItem);
-            added++;
-          } else if (typeof m.e === "string" && typeof existing.e !== "string") {
-            existing.e = m.e;
-          }
-        }
-        bankNote =
-          missedQuestions.length > 0
-            ? `${added} new missed ${added === 1 ? "question" : "questions"} added to Wrong-Answer Bank.`
-            : "Perfect score! No questions added to Wrong-Answer Bank.";
-      } else if (session.mode === "retry") {
-        // Retry mode: remove questions answered correctly, keep the rest
-        const correctSet = new Set(
-          correctQuestions.map((question) =>
-            getWrongBankQuestionId({ q: question.q, o: question.originalO })
-          )
-        );
-        subj.wrongBank = subj.wrongBank.filter((item) => !correctSet.has(getWrongBankQuestionId(item)));
-        bankNote = `Removed ${correctQuestions.length} mastered ${correctQuestions.length === 1 ? "question" : "questions"} from Wrong-Answer Bank. ${subj.wrongBank.length} remaining.`;
-      } else {
-        bankNote = "Practice complete. Wrong-Answer Bank unchanged.";
-      }
-      if (session.mode !== "practice") {
-        await saveSubjects();
-      }
+    try {
+      await clearActiveSession();
+    } catch (error) {
+      showToast(`Quiz finished, but its saved session could not be cleared: ${error.message}`);
     }
 
     renderResults({
@@ -687,10 +1006,87 @@
     requestAnimationFrame(() => els.pendingLectureNumber.focus());
   }
 
+  function handlePlayerKeydown(event) {
+    if (
+      event.repeat || event.ctrlKey || event.metaKey || event.altKey ||
+      views.player.classList.contains("hidden") ||
+      document.querySelector(".modal-backdrop:not(.hidden)") ||
+      event.target.closest?.("input, textarea, select")
+    ) return;
+
+    const key = event.key.toLowerCase();
+    const optionIndex = /^[1-6]$/.test(key) ? Number(key) - 1 : /^[a-f]$/.test(key) ? key.charCodeAt(0) - 97 : -1;
+    if (optionIndex >= 0) {
+      const option = els.optionsContainer.querySelectorAll(".option-btn")[optionIndex];
+      if (option && !option.disabled) {
+        event.preventDefault();
+        option.click();
+      }
+      return;
+    }
+
+    const button = key === "enter" || key === "arrowright"
+      ? els.nextQuestionBtn
+      : key === "arrowleft"
+        ? els.prevQuestionBtn
+        : null;
+    if (button && !button.disabled) {
+      event.preventDefault();
+      button.click();
+    }
+  }
+
+  async function copyBoosterPrompt() {
+    const subject = getCurrentSubject();
+    if (!subject || !subject.wrongBank?.length) return;
+    const now = Date.now();
+    const selected = subject.wrongBank
+      .map(normalizeWrongBankItem)
+      .sort((a, b) => Number(b.dueAt <= now) - Number(a.dueAt <= now) || a.streak - b.streak || a.dueAt - b.dueAt)
+      .slice(0, 15)
+      .map((item) => ({
+        q: item.q,
+        correctAnswer: item.o[0],
+        ...(item.e ? { e: item.e } : {}),
+        ...(item.t ? { t: item.t } : {})
+      }));
+    const prompt = `You are a university examiner. Use ONLY the attached lecture PDF. For EACH weak item below, write exactly 2 brand-new, high-difficulty exam questions that test the exact same concept from a different angle. Do not copy the original question or invent facts beyond the attached lecture. Ensure one unambiguous correct answer and put the correct option first.
+
+Output ONLY a raw valid JSON array with no intro, explanations outside the JSON, or markdown. Every object must use this format: [{"q":"...","o":["correct","d1","d2","d3"],"e":"...","t":"..."}]. Include a concise lecture-heading/trap explanation in "e" and a lecture section or heading of at most 6 words in "t". For True/False items, use two options with the correct option first.
+
+Weak items:
+${JSON.stringify(selected, null, 2)}`;
+
+    try {
+      await navigator.clipboard.writeText(prompt);
+      showToast("Booster prompt copied. Attach the lecture PDF in AI Studio, then paste the prompt.");
+    } catch {
+      showToast("Could not copy the booster prompt. Check clipboard permission and try again.");
+    }
+  }
+
   // Event Listeners
   function bindEvents() {
     document.getElementById("brand-home-btn").addEventListener("click", renderHome);
     document.getElementById("back-to-home-btn").addEventListener("click", renderHome);
+    els.resumeActiveSessionBtn.addEventListener("click", () => {
+      if (!state.session) return;
+      state.currentSubjectId = state.session.subjectId;
+      showView("player");
+      renderPlayer();
+    });
+    els.discardActiveSessionBtn.addEventListener("click", async () => {
+      try {
+        await clearActiveSession();
+        renderHome();
+        showToast("Active quiz discarded.");
+      } catch (error) {
+        showToast(`Unable to discard active quiz: ${error.message}`);
+      }
+    });
+    els.copyBoosterPromptBtn.addEventListener("click", copyBoosterPrompt);
+    els.linkAutoBackupBtn.addEventListener("click", linkAutoBackupFile);
+    document.addEventListener("keydown", handlePlayerKeydown);
 
     els.themeToggleBtn.addEventListener("click", () => {
       applyTheme(state.theme === "dark" ? "light" : "dark");
@@ -728,7 +1124,8 @@
         name,
         createdAt: Date.now(),
         quizzes: [],
-        wrongBank: []
+        wrongBank: [],
+        topicStats: {}
       };
       state.subjects.push(newSubj);
       await saveSubjects();
@@ -777,7 +1174,8 @@
           name: newName,
           createdAt: Date.now(),
           quizzes: [],
-          wrongBank: []
+          wrongBank: [],
+          topicStats: {}
         };
         state.subjects.push(targetSubject);
       } else {
@@ -868,6 +1266,7 @@
     els.retryBankBtn.addEventListener("click", () => {
       const subj = getCurrentSubject();
       if (!subj || !subj.wrongBank || subj.wrongBank.length === 0) return;
+      subj.wrongBank = subj.wrongBank.map(normalizeWrongBankItem);
       startQuizSession({
         subjectId: subj.id,
         title: `${subj.name} — Wrong-Answer Bank`,
@@ -880,6 +1279,7 @@
     els.prevQuestionBtn.addEventListener("click", () => {
       if (state.session && state.session.currentIndex > 0) {
         state.session.currentIndex--;
+        persistSession();
         renderPlayer();
       }
     });
@@ -891,12 +1291,12 @@
         finishQuizSession();
       } else {
         state.session.currentIndex++;
+        persistSession();
         renderPlayer();
       }
     });
 
     document.getElementById("exit-quiz-btn").addEventListener("click", () => {
-      state.session = null;
       renderSubject();
     });
 
@@ -914,12 +1314,7 @@
 
     els.exportBackupBtn.addEventListener("click", () => {
       const today = new Date().toISOString().slice(0, 10);
-      const payload = {
-        app: "QuizForge",
-        exportedAt: new Date().toISOString(),
-        version: 1,
-        subjects: state.subjects
-      };
+      const payload = createBackupPayload();
       const blob = new Blob([JSON.stringify(payload, null, 2)], {
         type: "application/json"
       });
@@ -946,6 +1341,7 @@
         const text = await file.text();
         const data = JSON.parse(text);
         const importedSubjects = Array.isArray(data) ? data : data?.subjects;
+        const importedSession = Array.isArray(data) ? null : data?.activeSession;
 
         if (!Array.isArray(importedSubjects)) {
           setImportStatus("Invalid backup file: missing subjects array.", false);
@@ -973,7 +1369,8 @@
             name: s.name,
             createdAt: s.createdAt || Date.now(),
             quizzes: s.quizzes || [],
-            wrongBank: s.wrongBank || []
+            wrongBank: (s.wrongBank || []).map(normalizeWrongBankItem),
+            topicStats: s.topicStats || {}
           }));
         } else {
           const byId = new Map(state.subjects.map((s) => [s.id, s]));
@@ -989,9 +1386,13 @@
               for (const w of incoming.wrongBank || []) {
                 const questionId = getWrongBankQuestionId(w);
                 if (!existingWrong.has(questionId)) {
-                  target.wrongBank.push(w);
+                  target.wrongBank.push(normalizeWrongBankItem(w));
                   existingWrong.add(questionId);
                 }
+              }
+              if (!target.topicStats || typeof target.topicStats !== "object") target.topicStats = {};
+              for (const [topic, stats] of Object.entries(incoming.topicStats || {})) {
+                if (!target.topicStats[topic]) target.topicStats[topic] = stats;
               }
             } else {
               state.subjects.push({
@@ -999,13 +1400,22 @@
                 name: incoming.name,
                 createdAt: incoming.createdAt || Date.now(),
                 quizzes: incoming.quizzes || [],
-                wrongBank: incoming.wrongBank || []
+                wrongBank: (incoming.wrongBank || []).map(normalizeWrongBankItem),
+                topicStats: incoming.topicStats || {}
               });
             }
           }
         }
 
+        state.subjects = state.subjects.map(normalizeSubject);
         await saveSubjects();
+        if (
+          importedSession && Array.isArray(importedSession.questions) &&
+          state.subjects.some((subject) => subject.id === importedSession.subjectId)
+        ) {
+          state.session = importedSession;
+          await saveActiveSession();
+        }
         renderHome();
         setImportStatus(
           `Successfully imported ${importedSubjects.length} subject(s) (${mode} mode).`,
@@ -1032,6 +1442,7 @@
     applyTheme(state.theme);
     bindEvents();
     renderHome();
+    setInterval(refreshDueCounts, 60_000);
     if (state.pendingQuiz) {
       openPendingQuizModal();
     }
