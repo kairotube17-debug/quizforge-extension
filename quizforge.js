@@ -4,6 +4,7 @@
  */
 
 (() => {
+  const isExtension = typeof chrome !== "undefined" && !!(chrome.storage && chrome.storage.local);
   const parseQuizJson = globalThis.QuizForgeParser.parseQuizJson;
   const STORAGE_KEYS = {
     SUBJECTS: "subjects",
@@ -111,6 +112,7 @@
     pasteJsonError: document.getElementById("paste-json-error"),
 
     modalSettings: document.getElementById("modal-settings"),
+    autoBackupSetting: document.getElementById("auto-backup-setting"),
     autoBackupToggle: document.getElementById("auto-backup-toggle"),
     exportBackupBtn: document.getElementById("export-backup-btn"),
     importFileInput: document.getElementById("import-file-input"),
@@ -199,7 +201,7 @@
   }
 
   function triggerAutoBackup() {
-    if (!state.autoBackupEnabled) return;
+    if (!isExtension || !state.autoBackupEnabled) return;
     if (autoBackupTimer) clearTimeout(autoBackupTimer);
     autoBackupTimer = setTimeout(() => {
       autoBackupTimer = null;
@@ -220,6 +222,17 @@
 
   function storageSet(values) {
     return new Promise((resolve, reject) => {
+      if (!isExtension) {
+        try {
+          Object.entries(values).forEach(([key, value]) => {
+            window.localStorage.setItem(key, JSON.stringify(value));
+          });
+          resolve();
+        } catch (error) {
+          reject(error);
+        }
+        return;
+      }
       chrome.storage.local.set(values, () => {
         const error = chrome.runtime.lastError;
         if (error) reject(new Error(error.message));
@@ -230,6 +243,15 @@
 
   function storageRemove(key) {
     return new Promise((resolve, reject) => {
+      if (!isExtension) {
+        try {
+          window.localStorage.removeItem(key);
+          resolve();
+        } catch (error) {
+          reject(error);
+        }
+        return;
+      }
       chrome.storage.local.remove(key, () => {
         const error = chrome.runtime.lastError;
         if (error) reject(new Error(error.message));
@@ -238,38 +260,54 @@
     });
   }
 
-  function loadStorage() {
-    return new Promise((resolve) => {
-      chrome.storage.local.get(
-        [
-          STORAGE_KEYS.SUBJECTS,
-          STORAGE_KEYS.THEME,
-          STORAGE_KEYS.PENDING_QUIZ,
-          STORAGE_KEYS.ACTIVE_SESSION,
-          STORAGE_KEYS.AUTO_BACKUP
-        ],
-        (data) => {
-          state.subjects = Array.isArray(data.subjects) ? data.subjects.map(normalizeSubject) : [];
-          state.theme = data.theme === "light" ? "light" : "dark";
-          state.pendingQuiz = data.pendingQuiz || null;
-          state.autoBackupEnabled = data[STORAGE_KEYS.AUTO_BACKUP] !== false;
-          if (data[STORAGE_KEYS.AUTO_BACKUP] === undefined) {
-            storageSet({ [STORAGE_KEYS.AUTO_BACKUP]: true }).catch((error) => {
-              console.error("Unable to initialize auto-backup setting:", error);
-            });
-          }
-          const activeSession = data[STORAGE_KEYS.ACTIVE_SESSION];
-          state.session = activeSession && Array.isArray(activeSession.questions) && activeSession.questions.length > 0 &&
-            state.subjects.some((subject) => subject.id === activeSession.subjectId)
-            ? activeSession
-            : null;
-          if (activeSession && !state.session) {
-            storageRemove(STORAGE_KEYS.ACTIVE_SESSION).catch(() => {});
-          }
-          resolve();
-        }
-      );
-    });
+  async function loadStorage() {
+    const data = await storageGet([
+      STORAGE_KEYS.SUBJECTS,
+      STORAGE_KEYS.THEME,
+      STORAGE_KEYS.PENDING_QUIZ,
+      STORAGE_KEYS.ACTIVE_SESSION,
+      STORAGE_KEYS.AUTO_BACKUP
+    ]);
+    state.subjects = Array.isArray(data.subjects) ? data.subjects.map(normalizeSubject) : [];
+    state.theme = data.theme === "light" ? "light" : "dark";
+    state.pendingQuiz = data.pendingQuiz || null;
+    state.autoBackupEnabled = data[STORAGE_KEYS.AUTO_BACKUP] !== false;
+    if (data[STORAGE_KEYS.AUTO_BACKUP] === undefined) {
+      storageSet({ [STORAGE_KEYS.AUTO_BACKUP]: true }).catch((error) => {
+        console.error("Unable to initialize auto-backup setting:", error);
+      });
+    }
+    const activeSession = data[STORAGE_KEYS.ACTIVE_SESSION];
+    state.session = activeSession && Array.isArray(activeSession.questions) && activeSession.questions.length > 0 &&
+      state.subjects.some((subject) => subject.id === activeSession.subjectId)
+      ? activeSession
+      : null;
+    if (activeSession && !state.session) {
+      storageRemove(STORAGE_KEYS.ACTIVE_SESSION).catch(() => {});
+    }
+  }
+
+  function storageGet(keys) {
+    if (isExtension) {
+      return new Promise((resolve, reject) => {
+        chrome.storage.local.get(keys, (data) => {
+          const error = chrome.runtime.lastError;
+          if (error) reject(new Error(error.message));
+          else resolve(data);
+        });
+      });
+    }
+
+    try {
+      const data = {};
+      keys.forEach((key) => {
+        const value = window.localStorage.getItem(key);
+        if (value !== null) data[key] = JSON.parse(value);
+      });
+      return Promise.resolve(data);
+    } catch (error) {
+      return Promise.reject(error);
+    }
   }
 
   function saveSubjects() {
@@ -1031,17 +1069,19 @@ ${JSON.stringify(selected, null, 2)}`;
       }
     });
     els.copyBoosterPromptBtn.addEventListener("click", copyBoosterPrompt);
-    els.autoBackupToggle.addEventListener("change", () => {
-      state.autoBackupEnabled = els.autoBackupToggle.checked;
-      storageSet({ [STORAGE_KEYS.AUTO_BACKUP]: state.autoBackupEnabled }).catch((error) => {
-        console.error("Unable to save auto-backup setting:", error);
+    if (isExtension) {
+      els.autoBackupToggle.addEventListener("change", () => {
+        state.autoBackupEnabled = els.autoBackupToggle.checked;
+        storageSet({ [STORAGE_KEYS.AUTO_BACKUP]: state.autoBackupEnabled }).catch((error) => {
+          console.error("Unable to save auto-backup setting:", error);
+        });
+        if (state.autoBackupEnabled) triggerAutoBackup();
+        else if (autoBackupTimer) {
+          clearTimeout(autoBackupTimer);
+          autoBackupTimer = null;
+        }
       });
-      if (state.autoBackupEnabled) triggerAutoBackup();
-      else if (autoBackupTimer) {
-        clearTimeout(autoBackupTimer);
-        autoBackupTimer = null;
-      }
-    });
+    }
     document.addEventListener("keydown", handlePlayerKeydown);
 
     els.themeToggleBtn.addEventListener("click", () => {
@@ -1384,18 +1424,21 @@ ${JSON.stringify(selected, null, 2)}`;
     });
 
     // Listen for new pendingQuiz arriving while tab is already open
-    chrome.storage.onChanged.addListener((changes, areaName) => {
-      if (areaName !== "local") return;
-      if (changes[STORAGE_KEYS.PENDING_QUIZ]?.newValue) {
-        state.pendingQuiz = changes[STORAGE_KEYS.PENDING_QUIZ].newValue;
-        openPendingQuizModal();
-      }
-    });
+    if (isExtension) {
+      chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName !== "local") return;
+        if (changes[STORAGE_KEYS.PENDING_QUIZ]?.newValue) {
+          state.pendingQuiz = changes[STORAGE_KEYS.PENDING_QUIZ].newValue;
+          openPendingQuizModal();
+        }
+      });
+    }
   }
 
   // Initialize
   async function init() {
     await loadStorage();
+    els.autoBackupSetting.classList.toggle("hidden", !isExtension);
     els.autoBackupToggle.checked = state.autoBackupEnabled;
     applyTheme(state.theme);
     bindEvents();
