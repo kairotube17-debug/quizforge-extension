@@ -338,6 +338,83 @@ SELF-CHECK BEFORE OUTPUT
     return null;
   }
 
+  const MODEL_TURN_SELECTOR = 'ms-chat-turn, [data-turn-role="model"]';
+  const ACTION_LABEL_RE = /copy|content_copy|thumb[_\s-]*(?:up|down)|thumbs?\s+(?:up|down)|good response|bad response/i;
+
+  function findTurnActionRow(turn) {
+    const buttons = Array.from(turn.querySelectorAll('button, [role="button"]'));
+    const actionButtons = buttons.filter((button) => ACTION_LABEL_RE.test([
+      button.getAttribute("aria-label") || "",
+      button.getAttribute("title") || "",
+      button.innerText || button.textContent || ""
+    ].join(" ")));
+    if (actionButtons.length === 0) return null;
+
+    const markedRows = Array.from(turn.querySelectorAll('[role="toolbar"], [class*="action" i], [class*="toolbar" i]'))
+      .filter((row) => !row.matches('button, [role="button"]') && actionButtons.some((button) => row.contains(button)));
+    if (markedRows.length > 0) return markedRows[markedRows.length - 1];
+
+    let row = actionButtons[0].parentElement;
+    while (row && row !== turn) {
+      if (actionButtons.every((button) => row.contains(button))) return row;
+      row = row.parentElement;
+    }
+    return null;
+  }
+
+  function injectInlineLaunchButton(turn, questions) {
+    if (turn.querySelector('[data-qf-injected="true"]')) return;
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "qf-launch-btn qf-launch-inline";
+    button.textContent = "Open in QuizForge";
+    button.setAttribute("data-qf-injected", "true");
+    button.addEventListener("click", () => {
+      const latestQuestions = parseQuizJson(turn.innerText || "") || questions;
+      saveAndOpenQuiz(latestQuestions).catch((error) => {
+        console.error("Unable to save pending QuizForge quiz:", error);
+      });
+    });
+
+    const actionRow = findTurnActionRow(turn);
+    if (actionRow) {
+      actionRow.appendChild(button);
+      return;
+    }
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "qf-launch-wrap";
+    wrapper.setAttribute("data-qf-injected", "true");
+    wrapper.appendChild(button);
+    turn.appendChild(wrapper);
+  }
+
+  function setupInlineHoverInjection() {
+    let pendingTurn = null;
+    let debounceTimer = null;
+
+    document.body.addEventListener("mouseover", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const turn = target?.closest(MODEL_TURN_SELECTOR);
+      if (!turn || turn.dataset.qfChecked === "true" || pendingTurn === turn) return;
+      if (turn.closest('[data-turn-role="user"], [data-message-author-role="user"], [data-role="user"]')) return;
+
+      pendingTurn = turn;
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        const turnToCheck = pendingTurn;
+        pendingTurn = null;
+        debounceTimer = null;
+        if (!turnToCheck?.isConnected || turnToCheck.dataset.qfChecked === "true") return;
+
+        turnToCheck.dataset.qfChecked = "true";
+        const questions = parseQuizJson(turnToCheck.innerText || "");
+        if (questions) injectInlineLaunchButton(turnToCheck, questions);
+      }, 150);
+    }, { passive: true });
+  }
+
   function saveAndOpenQuiz(questions) {
     return storageSet({
       pendingQuiz: {
@@ -366,4 +443,5 @@ SELF-CHECK BEFORE OUTPUT
   });
   injectToolbar();
   loadSavedSubjects();
+  setupInlineHoverInjection();
 })();
