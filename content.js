@@ -244,6 +244,7 @@ SELF-CHECK BEFORE OUTPUT
           <span>Include ~30% True/False</span>
         </label>
         <button type="button" id="qf-insert-btn" class="qf-tb-btn">Insert Quiz Prompt</button>
+        <button type="button" id="qf-open-last-btn" class="qf-tb-btn qf-tb-btn-secondary">Open Last Quiz</button>
         <div id="qf-tb-status" class="qf-tb-status" role="status" aria-live="polite"></div>
       </div>
     `;
@@ -255,6 +256,7 @@ SELF-CHECK BEFORE OUTPUT
     const subjectSelect = toolbar.querySelector("#qf-subject-select");
     const tfCheckbox = toolbar.querySelector("#qf-include-tf");
     const insertBtn = toolbar.querySelector("#qf-insert-btn");
+    const openLastBtn = toolbar.querySelector("#qf-open-last-btn");
     const statusEl = toolbar.querySelector("#qf-tb-status");
 
     let statusTimer = null;
@@ -308,35 +310,144 @@ SELF-CHECK BEFORE OUTPUT
         setStatus("Unable to insert into prompt box.", "qf-err");
       }
     });
+
+    openLastBtn.addEventListener("click", async () => {
+      const latestQuiz = findLatestVisibleQuiz();
+      if (!latestQuiz) {
+        setStatus("No valid quiz JSON found in this chat.", "qf-err");
+        return;
+      }
+
+      try {
+        await saveAndOpenQuiz(latestQuiz);
+        setStatus(`Opening quiz with ${latestQuiz.length} questions.`, "qf-ok");
+      } catch (error) {
+        console.error("Unable to open the latest QuizForge quiz:", error);
+        setStatus("Unable to open the quiz. Please try again.", "qf-err");
+      }
+    });
   }
 
+  const TURN_SELECTORS = [
+    'ms-chat-turn[data-turn-role="model"]',
+    '[data-turn-role="model"]',
+    '[data-message-author-role="assistant"]',
+    '[data-role="assistant"]',
+    ".model-prompt-container",
+    'ms-chat-turn',
+    'ms-cmark-node'
+  ].join(",");
+
+  const ACTION_BUTTON_RE = /copy|thumb|upvote|downvote|like|dislike/i;
+  const USER_PROMPT_RE = /(?:I am a university professor writing an exam|You are a university examiner in a Faculty of Dentistry|Output ONLY a raw valid JSON array)/i;
+
   function isUserTurn(el) {
-    return Boolean(
-      el.closest('[data-turn-role="user"]') ||
-      el.closest(".user-prompt-container") ||
-      el.closest("textarea") ||
-      el.closest('[contenteditable="true"]') ||
-      el.closest(`#${TOOLBAR_ID}`)
-    );
+    if (!el) return true;
+    if (el.closest([
+      '[data-turn-role="user"]',
+      '[data-message-author-role="user"]',
+      '[data-role="user"]',
+      ".user-prompt-container",
+      "textarea",
+      '[contenteditable="true"]',
+      `#${TOOLBAR_ID}`
+    ].join(","))) return true;
+
+    const role = `${el.getAttribute("data-turn-role") || ""} ${el.getAttribute("data-message-author-role") || ""} ${el.getAttribute("data-role") || ""}`;
+    if (/\buser\b/i.test(role)) return true;
+
+    const userAvatar = el.querySelector('[aria-label*="user avatar" i], img[alt*="user avatar" i], [data-testid*="user-avatar" i]');
+    if (userAvatar) return true;
+
+    return USER_PROMPT_RE.test(el.innerText || el.textContent || "");
   }
 
   function getResponseContainers() {
-    const turnSelectors = [
-      'ms-chat-turn[data-turn-role="model"]',
-      ".model-prompt-container",
-      "ms-chat-turn",
-      "ms-cmark-node"
-    ];
+    const containers = new Set(document.querySelectorAll(TURN_SELECTORS));
+    const actionButtons = Array.from(document.querySelectorAll('button, [role="button"]'))
+      .filter((button) => ACTION_BUTTON_RE.test([
+        button.getAttribute("aria-label") || "",
+        button.getAttribute("title") || "",
+        button.innerText || button.textContent || ""
+      ].join(" ")));
 
-    for (const sel of turnSelectors) {
-      const found = Array.from(document.querySelectorAll(sel));
-      if (found.length > 0) {
-        return found.filter((el) => !isUserTurn(el));
+    // Some AI Studio layouts expose no stable turn element. Include message-like
+    // ancestors around copy/thumb controls as a structural fallback.
+    for (const button of actionButtons) {
+      let ancestor = button.parentElement;
+      let foundQuizContainer = false;
+      for (let depth = 0; ancestor && depth < 6 && ancestor !== document.body; depth += 1, ancestor = ancestor.parentElement) {
+        if (!isUserTurn(ancestor) && parseContainerQuiz(ancestor)) {
+          containers.add(ancestor);
+          foundQuizContainer = true;
+          break;
+        }
+        if (ancestor.matches(TURN_SELECTORS)) break;
+      }
+      if (!foundQuizContainer) {
+        const semanticContainer = button.closest('[class*="message" i], [class*="turn" i], [class*="response" i], article, [role="article"]');
+        if (semanticContainer && parseContainerQuiz(semanticContainer) && !isUserTurn(semanticContainer)) {
+          containers.add(semanticContainer);
+        }
       }
     }
 
-    // Fallback: look at <pre> blocks
-    return Array.from(document.querySelectorAll("pre")).filter((el) => !isUserTurn(el));
+    return Array.from(containers).filter((el) => !isUserTurn(el));
+  }
+
+  function getContainerText(container) {
+    return container?.innerText || container?.textContent || "";
+  }
+
+  function isVisibleResponse(container) {
+    if (!container || !container.isConnected || isUserTurn(container)) return false;
+    const rect = container.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    const style = window.getComputedStyle(container);
+    return style.display !== "none" && style.visibility !== "hidden" && style.opacity !== "0";
+  }
+
+  function parseContainerQuiz(container) {
+    const text = getContainerText(container);
+    if (!text.includes('"q"') || !text.includes('"o"')) return null;
+    return parseQuizJson(text);
+  }
+
+  function findLatestVisibleQuiz() {
+    const containers = getResponseContainers();
+    for (let index = containers.length - 1; index >= 0; index -= 1) {
+      const container = containers[index];
+      if (!isVisibleResponse(container)) continue;
+      const parsed = parseContainerQuiz(container);
+      if (parsed) return parsed;
+    }
+    return null;
+  }
+
+  function saveAndOpenQuiz(questions) {
+    return storageSet({
+      pendingQuiz: {
+        questions,
+        createdAt: Date.now(),
+        source: "aistudio",
+        preselectedSubjectId: selectedSubjectId || null
+      }
+    }).then(() => new Promise((resolve, reject) => {
+      chrome.runtime.sendMessage({ type: "OPEN_QUIZFORGE" }, () => {
+        const error = chrome.runtime.lastError;
+        if (error) reject(new Error(error.message));
+        else resolve();
+      });
+    }));
+  }
+
+  function findActionBar(container) {
+    const bars = Array.from(container.querySelectorAll(
+      'ms-chat-turn-actions, [class*="action-bar" i], [class*="actions" i], [aria-label*="actions" i]'
+    ));
+    return bars.find((bar) => Array.from(bar.querySelectorAll('button, [role="button"]')).some((button) =>
+      ACTION_BUTTON_RE.test(`${button.getAttribute("aria-label") || ""} ${button.getAttribute("title") || ""} ${button.innerText || button.textContent || ""}`)
+    )) || null;
   }
 
   function scanResponsesForQuizJson() {
@@ -347,11 +458,10 @@ SELF-CHECK BEFORE OUTPUT
       if (container.querySelector(".qf-launch-wrap") || container.closest(".qf-launch-wrap")) {
         continue;
       }
+      const parentTurn = container.parentElement?.closest(TURN_SELECTORS);
+      if (parentTurn?.querySelector(".qf-launch-wrap")) continue;
 
-      const text = container.innerText || container.textContent || "";
-      if (!text.includes('"q"') || !text.includes('"o"')) continue;
-
-      const parsed = parseQuizJson(text);
+      const parsed = parseContainerQuiz(container);
       if (!parsed) continue;
 
       // Also skip if a child already got a launch button
@@ -365,24 +475,15 @@ SELF-CHECK BEFORE OUTPUT
       const btn = wrap.querySelector(".qf-launch-btn");
       btn.addEventListener("click", () => {
         // Re-parse latest container text in case streaming finished after initial attach
-        const freshText = container.innerText || container.textContent || "";
-        const freshParsed = parseQuizJson(freshText) || parsed;
-
-        storageSet({
-          pendingQuiz: {
-            questions: freshParsed,
-            createdAt: Date.now(),
-            source: "aistudio",
-            preselectedSubjectId: selectedSubjectId || null
-          }
-        }).then(() => {
-          chrome.runtime.sendMessage({ type: "OPEN_QUIZFORGE" });
-        }).catch((error) => {
+        const freshParsed = parseContainerQuiz(container) || parsed;
+        saveAndOpenQuiz(freshParsed).catch((error) => {
           console.error("Unable to save pending QuizForge quiz:", error);
         });
       });
 
-      container.appendChild(wrap);
+      const actionBar = findActionBar(container);
+      if (actionBar?.parentElement) actionBar.insertAdjacentElement("afterend", wrap);
+      else container.appendChild(wrap);
     }
   }
 
@@ -401,6 +502,11 @@ SELF-CHECK BEFORE OUTPUT
       subtree: true,
       characterData: true
     });
+
+    setInterval(() => {
+      injectToolbar();
+      scanResponsesForQuizJson();
+    }, 2000);
   }
 
   // Initialize
