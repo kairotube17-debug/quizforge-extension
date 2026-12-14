@@ -1,156 +1,133 @@
 (() => {
-  function findArrayEnd(text, start) {
-    let depth = 0;
+  // Parses question objects one by one, so one damaged item never rejects the whole quiz.
+  const OBJECT_START = /\{\s*"(?:q|o|t|e)"\s*:/g;
+
+  // Fixes what page rendering or the model commonly breaks: lost or invalid escapes,
+  // inner quotes, raw line breaks inside strings, and trailing commas.
+  function repairJson(text) {
+    let out = "";
     let inString = false;
-    let escaped = false;
+    const nextSignificant = (from) => {
+      let i = from;
+      while (i < text.length && /\s/.test(text[i])) i++;
+      return text[i];
+    };
 
-    for (let index = start; index < text.length; index++) {
-      const character = text[index];
-      if (inString) {
-        if (escaped) escaped = false;
-        else if (character === "\\") escaped = true;
-        else if (character === '"') inString = false;
-      } else if (character === '"') {
-        inString = true;
-      } else if (character === "[") {
-        depth++;
-      } else if (character === "]") {
-        depth--;
-        if (depth === 0) return index;
-      }
-    }
-
-    return -1;
-  }
-
-  function removeTrailingCommas(text) {
-    let result = "";
-    let inString = false;
-    let escaped = false;
-
-    for (let index = 0; index < text.length; index++) {
-      const character = text[index];
-      if (inString) {
-        result += character;
-        if (escaped) escaped = false;
-        else if (character === "\\") escaped = true;
-        else if (character === '"') inString = false;
-      } else if (character === '"') {
-        inString = true;
-        result += character;
-      } else if (character === ",") {
-        let next = index + 1;
-        while (next < text.length && /\s/.test(text[next])) next++;
-        if (text[next] !== "]" && text[next] !== "}") result += character;
-      } else {
-        result += character;
-      }
-    }
-
-    return result;
-  }
-
-  function validateQuizArray(parsed) {
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      return { valid: false, reason: "JSON array is empty" };
-    }
-
-    const normalized = [];
-    for (let i = 0; i < parsed.length; i++) {
-      const item = parsed[i];
-      if (!item || typeof item !== "object" || Array.isArray(item)) {
-        return { valid: false, reason: `item ${i + 1} is not an object` };
-      }
-      if (typeof item.q !== "string" || !item.q.trim()) {
-        return { valid: false, reason: `item ${i + 1} missing question "q"` };
-      }
-      if (item.q.trim().toLowerCase() === "question text") {
-        return { valid: false, reason: "matched prompt template placeholder" };
-      }
-      if (!Array.isArray(item.o) || item.o.length < 2) {
-        return { valid: false, reason: `item ${i + 1} needs at least 2 options in "o"` };
-      }
-
-      const rawOptions = [];
-      for (let j = 0; j < item.o.length; j++) {
-        const opt = item.o[j];
-        if (typeof opt === "string" || typeof opt === "number" || typeof opt === "boolean") {
-          const trimmed = String(opt).trim();
-          if (!trimmed) return { valid: false, reason: `item ${i + 1} has empty option` };
-          rawOptions.push(trimmed);
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (!inString) {
+        if (c === '"') inString = true;
+        if (c === "," && /[\]}]/.test(nextSignificant(i + 1) || "")) continue;
+        out += c;
+      } else if (c === "\\") {
+        const next = text[i + 1] || "";
+        if (next && '"\\/bfnrtu'.includes(next)) {
+          out += c + next;
+          i++;
         } else {
-          return { valid: false, reason: `item ${i + 1} has non-text option` };
+          out += "\\\\";
+        }
+      } else if (c === '"') {
+        const next = nextSignificant(i + 1);
+        if (next === undefined || ",:]}".includes(next)) {
+          inString = false;
+          out += c;
+        } else {
+          out += '\\"';
+        }
+      } else {
+        out += c < " " ? " " : c;
+      }
+    }
+    return out;
+  }
+
+  function parseObject(segment) {
+    const ends = [];
+    for (let i = segment.indexOf("}"); i !== -1 && ends.length < 20; i = segment.indexOf("}", i + 1)) {
+      ends.push(i + 1);
+    }
+    for (const transform of [(s) => s, repairJson]) {
+      for (const end of ends) {
+        try {
+          return { value: JSON.parse(transform(segment.slice(0, end))), end };
+        } catch {
+          // Try the next closing brace.
         }
       }
+    }
+    return null;
+  }
 
-      const dedup = new Set(rawOptions.map((o) => o.toLowerCase()));
-      if (dedup.size !== rawOptions.length) {
-        return { valid: false, reason: `item ${i + 1} has duplicate options` };
+  function normalizeItem(item) {
+    if (!item || typeof item.q !== "string" || !item.q.trim()) return { reason: 'missing "q"' };
+    if (item.q.trim().toLowerCase() === "question text") return { placeholder: true };
+    if (!Array.isArray(item.o)) return { reason: 'missing "o"' };
+
+    const seen = new Set();
+    const options = [];
+    for (const option of item.o) {
+      if (!["string", "number", "boolean"].includes(typeof option)) continue;
+      const value = String(option).trim();
+      if (value && !seen.has(value.toLowerCase())) {
+        seen.add(value.toLowerCase());
+        options.push(value);
       }
+    }
+    if (options.length < 2) return { reason: "fewer than 2 distinct options" };
 
-      if (item.e !== undefined && item.e !== null && typeof item.e !== "string") {
-        return { valid: false, reason: `item ${i + 1} has invalid explanation "e"` };
-      }
-
-      normalized.push({
+    return {
+      question: {
         q: item.q.trim(),
-        o: rawOptions,
+        o: options,
         ...(typeof item.e === "string" && item.e.trim() ? { e: item.e.trim() } : {}),
         ...(Object.prototype.hasOwnProperty.call(item, "t") ? { t: item.t } : {})
-      });
-    }
-
-    return { valid: true, questions: normalized };
-  }
-
-  function parseQuizJsonWithDiagnostic(rawText, { reverse = false } = {}) {
-    if (typeof rawText !== "string" || !rawText.trim()) {
-      return { questions: null, reason: "empty text" };
-    }
-
-    const text = rawText
-      .replace(/[\u200B-\u200D\uFEFF]/g, "")
-      .replace(/\u00A0/g, " ")
-      .replace(/```(?:json)?\s*/gi, "")
-      .replace(/```/g, "");
-
-    const starts = [];
-    for (let start = text.indexOf("["); start !== -1; start = text.indexOf("[", start + 1)) {
-      starts.push(start);
-    }
-    if (starts.length === 0) {
-      return { questions: null, reason: 'no "[" array found' };
-    }
-    if (reverse) starts.reverse();
-
-    let lastReason = "no balanced JSON array [...] found";
-    for (const start of starts) {
-      const end = findArrayEnd(text, start);
-      if (end === -1) continue;
-
-      const candidate = text.slice(start, end + 1);
-      for (const json of [candidate, removeTrailingCommas(candidate)]) {
-        try {
-          const parsed = JSON.parse(json);
-          const check = validateQuizArray(parsed);
-          if (check.valid) {
-            return { questions: check.questions, reason: null };
-          }
-          if (check.reason !== "matched prompt template placeholder") {
-            const isNestedNonObject = check.reason.includes("is not an object") && lastReason !== "no balanced JSON array [...] found";
-            if (!isNestedNonObject) lastReason = `schema invalid (${check.reason})`;
-          }
-        } catch (err) {
-          lastReason = `JSON.parse failed (${err.message})`;
-        }
       }
-    }
-
-    return { questions: null, reason: lastReason };
+    };
   }
 
-  function parseQuizJson(rawText, options) {
-    return parseQuizJsonWithDiagnostic(rawText, options).questions;
+  function parseQuizJsonWithDiagnostic(rawText) {
+    if (typeof rawText !== "string" || !rawText.trim()) {
+      return { questions: null, reason: "empty text", skipped: 0 };
+    }
+
+    const text = rawText.replace(/[\u200B-\u200D\uFEFF]/g, "").replace(/\u00A0/g, " ");
+    const starts = Array.from(text.matchAll(OBJECT_START), (match) => match.index);
+    const groups = [];
+    let previousEnd = 0;
+    let skipped = 0;
+    let lastReason = "";
+
+    for (let i = 0; i < starts.length; i++) {
+      const parsed = parseObject(text.slice(starts[i], starts[i + 1] ?? text.length));
+      const item = parsed ? normalizeItem(parsed.value) : { reason: "unreadable JSON object" };
+      if (item.placeholder) continue;
+      if (!item.question) {
+        lastReason = item.reason;
+        skipped++;
+        if (groups.length) groups[groups.length - 1].skipped++;
+        continue;
+      }
+      // A "[" right before an object marks the start of a new quiz array.
+      if (!groups.length || /\[\s*$/.test(text.slice(previousEnd, starts[i]))) {
+        groups.push({ questions: [], skipped: 0 });
+      }
+      groups[groups.length - 1].questions.push(item.question);
+      previousEnd = starts[i] + parsed.end;
+    }
+
+    const latest = groups[groups.length - 1];
+    if (latest) return { questions: latest.questions, reason: null, skipped: latest.skipped };
+
+    return {
+      questions: null,
+      reason: skipped ? `${skipped} question object(s) found, none valid (${lastReason})` : "no question objects found",
+      skipped
+    };
+  }
+
+  function parseQuizJson(rawText) {
+    return parseQuizJsonWithDiagnostic(rawText).questions;
   }
 
   globalThis.QuizForgeParser = Object.freeze({

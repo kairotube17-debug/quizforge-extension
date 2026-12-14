@@ -9,7 +9,7 @@
   window.__quizForgeInjected = true;
 
   const TOOLBAR_ID = "quizforge-toolbar";
-  const { parseQuizJson, parseQuizJsonWithDiagnostic } = globalThis.QuizForgeParser;
+  const { parseQuizJsonWithDiagnostic } = globalThis.QuizForgeParser;
   const SUBJECTS_STORAGE_KEY = "subjects";
   const SELECTED_SUBJECT_STORAGE_KEY = "lastSelectedSubjectId";
   let savedSubjects = [];
@@ -268,7 +268,7 @@ SELF-CHECK BEFORE OUTPUT
         statusTimer = setTimeout(() => {
           statusEl.textContent = "";
           statusEl.className = "qf-tb-status";
-        }, 4000);
+        }, type === "qf-err" ? 10000 : 4000);
       }
     }
     setToolbarStatus = setStatus;
@@ -312,17 +312,19 @@ SELF-CHECK BEFORE OUTPUT
       }
     });
 
-    openLastBtn.addEventListener("click", async () => {
-      const { questions: latestQuiz, reason } = findLatestQuiz();
-      if (!latestQuiz) {
-        setStatus(reason || "No valid quiz JSON found in recent model responses.", "qf-err");
-        return;
-      }
+    // Keeps a highlighted selection alive while the button is pressed.
+    openLastBtn.addEventListener("mousedown", (event) => event.preventDefault());
 
+    openLastBtn.addEventListener("click", async () => {
       openLastBtn.disabled = true;
       try {
-        await saveAndOpenQuiz(latestQuiz);
-        setStatus(`Opening quiz with ${latestQuiz.length} questions.`, "qf-ok");
+        const result = await findLatestQuiz();
+        if (!result.questions) {
+          setStatus(result.reason, "qf-err");
+          return;
+        }
+        await saveAndOpenQuiz(result.questions);
+        setStatus(formatOpenStatus(result), "qf-ok");
       } catch (error) {
         console.error("Unable to open the latest QuizForge quiz:", error);
         setStatus(formatLaunchError(error), "qf-err");
@@ -335,9 +337,8 @@ SELF-CHECK BEFORE OUTPUT
   const MODEL_TURN_SELECTOR = "ms-chat-turn";
   const FALLBACK_MODEL_TURN_SELECTOR = '[data-turn-role="model"], .model-prompt-container';
   const USER_TURN_SELECTOR = '[data-turn-role="user"], [data-message-author-role="user"], [data-role="user"]';
-  const EXCLUDED_TEXT_SELECTOR = 'ms-thought-chunk, button, [role="toolbar"], .line-number, [class*="line-number" i], [class*="gutter" i]';
+  const EXCLUDED_TEXT_SELECTOR = 'ms-thought-chunk, button, mat-icon, [role="toolbar"], .line-number, .line-numbers';
   const ACTION_LABEL_RE = /edit|copy|content_copy|thumb[_\s-]*(?:up|down)|thumbs?\s+(?:up|down)|good response|bad response/i;
-  const checkedTurnLengths = new WeakMap();
 
   function formatLaunchError(error) {
     const message = error?.message || "";
@@ -372,93 +373,71 @@ SELF-CHECK BEFORE OUTPUT
     return clone.textContent || "";
   }
 
-  function pickBetterDiagnostic(current, next) {
-    if (!next || next === "empty text") return current;
-    if (!current || current === "empty text" || current === 'no "[" array found') return next;
-    return current;
+  // Returns the source that yields the most questions.
+  function parseBest(texts) {
+    let best = { questions: null, reason: "no question objects found", skipped: 0 };
+    for (const text of texts) {
+      const result = parseQuizJsonWithDiagnostic(text);
+      if (result.questions) {
+        if (!best.questions || result.questions.length > best.questions.length) best = result;
+      } else if (!best.questions && result.skipped) {
+        best = result;
+      }
+    }
+    return best;
   }
 
-  function extractQuizFromTurn(turn, options = {}) {
-    if (!turn) return { questions: null, reason: "empty turn" };
-    let bestReason = "";
-
-    const tryCandidate = (rawText) => {
-      const result = parseQuizJsonWithDiagnostic(rawText, options);
-      if (result.questions) return result.questions;
-      bestReason = pickBetterDiagnostic(bestReason, result.reason);
-      return null;
-    };
-
-    // 1. Prefer code blocks (textContent works even in virtualized/offscreen containers)
-    const codeBlocks = Array.from(
-      turn.querySelectorAll("ms-code-block pre code, ms-code-block code, ms-code-block pre, pre code, pre")
-    ).filter((el) => !el.closest("ms-thought-chunk"));
-    for (let i = codeBlocks.length - 1; i >= 0; i -= 1) {
-      const questions = tryCandidate(getCleanElementText(codeBlocks[i]));
-      if (questions) return { questions, reason: null };
-    }
-
-    // 2. Check text/prompt chunks excluding thinking blocks
-    const textChunks = Array.from(turn.querySelectorAll("ms-text-chunk, ms-prompt-chunk"))
-      .filter((el) => !el.closest("ms-thought-chunk"));
-    for (let i = textChunks.length - 1; i >= 0; i -= 1) {
-      const questions = tryCandidate(getCleanElementText(textChunks[i]));
-      if (questions) return { questions, reason: null };
-    }
-
-    // 3. Fallback to full turn text (excluding thoughts/UI chrome), then innerText
-    const cleanQuestions = tryCandidate(getCleanElementText(turn));
-    if (cleanQuestions) return { questions: cleanQuestions, reason: null };
-
-    const innerQuestions = tryCandidate(turn.innerText || "");
-    if (innerQuestions) return { questions: innerQuestions, reason: null };
-
-    return { questions: null, reason: bestReason || 'no "[" array found' };
+  function extractQuizFromTurn(turn) {
+    const codeBlocks = Array.from(turn.querySelectorAll("ms-code-block, pre"))
+      .filter((el) => !el.closest("ms-thought-chunk"))
+      .reverse();
+    const fromCode = parseBest(codeBlocks.map(getCleanElementText));
+    // innerText skips thoughts only when they are collapsed, so it is the last resort.
+    const fromTurn = parseBest([getCleanElementText(turn)]);
+    const best = (fromTurn.questions?.length || 0) > (fromCode.questions?.length || 0) ? fromTurn : fromCode;
+    if (best.questions) return best;
+    const fromInner = parseBest([turn.innerText || ""]);
+    return fromInner.questions ? fromInner : (fromTurn.skipped ? fromTurn : fromInner);
   }
 
-  function isElementSkippableForFallback(el) {
-    if (!el || el.closest(`#${TOOLBAR_ID}`) || el.closest("ms-thought-chunk")) return true;
-    if (el.closest(`${USER_TURN_SELECTOR}, .user-prompt-container`)) return true;
-    if (el.tagName === "TEXTAREA" || el.isContentEditable) return true;
-    const rect = el.getBoundingClientRect();
-    return rect.width === 0 && rect.height === 0;
+  // AI Studio may unload off-screen turns, so bring the turn into view and retry once.
+  async function extractAfterRender(turn) {
+    const result = extractQuizFromTurn(turn);
+    if (result.questions) return result;
+    turn.scrollIntoView({ block: "center" });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return extractQuizFromTurn(turn);
   }
 
-  function findLatestQuiz() {
-    let bestReason = "";
-    const turns = getModelTurns();
-    const minIndex = Math.max(0, turns.length - 12);
-    for (let index = turns.length - 1; index >= minIndex; index -= 1) {
-      const result = extractQuizFromTurn(turns[index], { reverse: true });
-      if (result.questions) return { questions: result.questions, reason: null };
-      bestReason = pickBetterDiagnostic(bestReason, result.reason);
+  async function findLatestQuiz() {
+    // Manual override: highlighted JSON always wins.
+    const selected = parseBest([String(window.getSelection() || "")]);
+    if (selected.questions) return selected;
+
+    let failure = null;
+    const turns = getModelTurns().slice(-12).reverse();
+    for (let index = 0; index < turns.length; index++) {
+      const result = index < 3 ? await extractAfterRender(turns[index]) : extractQuizFromTurn(turns[index]);
+      if (result.questions) return result;
+      if (!failure || result.skipped) failure = result;
     }
 
-    // Fallback: scan visible code/text blocks bottom-to-top regardless of turn wrapper
-    const fallbackBlocks = Array.from(
-      document.querySelectorAll("pre, code, ms-code-block, ms-text-chunk, ms-prompt-chunk, .model-prompt-container")
-    ).filter((el) => !isElementSkippableForFallback(el));
-    for (let index = fallbackBlocks.length - 1; index >= 0; index -= 1) {
-      const result = parseQuizJsonWithDiagnostic(getCleanElementText(fallbackBlocks[index]), { reverse: true });
-      if (result.questions) return { questions: result.questions, reason: null };
-      bestReason = pickBetterDiagnostic(bestReason, result.reason);
+    const main = document.querySelector("main");
+    if (main) {
+      const result = parseBest([getCleanElementText(main)]);
+      if (result.questions) return result;
+      if (result.skipped) failure = result;
     }
 
-    // Final fallback: scan <main> from last balanced [...] backwards
-    const mainEl = document.querySelector("main");
-    if (mainEl) {
-      const result = parseQuizJsonWithDiagnostic(getCleanElementText(mainEl), { reverse: true });
-      if (result.questions) return { questions: result.questions, reason: null };
-      bestReason = pickBetterDiagnostic(bestReason, result.reason);
-    }
-
-    const scopeSummary = turns.length === 0
-      ? `0 model turns matched (${fallbackBlocks.length} blocks scanned)`
-      : `Checked ${turns.length - minIndex} model turn(s)`;
     return {
       questions: null,
-      reason: `${scopeSummary}: ${bestReason || 'no "[" array found'}.`
+      reason: `Checked ${turns.length} model turn(s): ${failure?.reason || "no question objects found"}. Highlight the JSON and click again.`
     };
+  }
+
+  function formatOpenStatus(result) {
+    const skipped = result.skipped ? ` (${result.skipped} invalid skipped)` : "";
+    return `Opening quiz with ${result.questions.length} questions${skipped}.`;
   }
 
   function findTurnActionRow(turn) {
@@ -483,7 +462,7 @@ SELF-CHECK BEFORE OUTPUT
     return null;
   }
 
-  function injectInlineLaunchButton(turn, questions) {
+  function injectInlineLaunchButton(turn) {
     if (turn.querySelector('[data-qf-injected="true"]')) return;
 
     const button = document.createElement("button");
@@ -491,13 +470,19 @@ SELF-CHECK BEFORE OUTPUT
     button.className = "qf-launch-btn qf-launch-inline";
     button.textContent = "Open in QuizForge";
     button.setAttribute("data-qf-injected", "true");
-    button.addEventListener("click", async () => {
-      const latestQuestions = extractQuizFromTurn(turn, { reverse: true }).questions || questions;
+    button.addEventListener("click", async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
       button.disabled = true;
       button.textContent = "Opening...";
       try {
-        await saveAndOpenQuiz(latestQuestions);
-        setToolbarStatus(`Opening quiz with ${latestQuestions.length} questions.`, "qf-ok");
+        const result = await extractAfterRender(turn);
+        if (!result.questions) {
+          setToolbarStatus(result.reason, "qf-err");
+          return;
+        }
+        await saveAndOpenQuiz(result.questions);
+        setToolbarStatus(formatOpenStatus(result), "qf-ok");
       } catch (error) {
         console.error("Unable to save pending QuizForge quiz:", error);
         setToolbarStatus(formatLaunchError(error), "qf-err");
@@ -520,16 +505,12 @@ SELF-CHECK BEFORE OUTPUT
     turn.appendChild(wrapper);
   }
 
+  // Cheap text test only. Full parsing happens on click, so streaming causes no lag.
   function tryInjectTurnButton(turn) {
     if (!turn || !turn.isConnected || isUserTurn(turn)) return;
     if (turn.querySelector('[data-qf-injected="true"]')) return;
-
-    const textLength = (turn.textContent || "").length;
-    if (textLength < 20 || checkedTurnLengths.get(turn) === textLength) return;
-    checkedTurnLengths.set(turn, textLength);
-
-    const { questions } = extractQuizFromTurn(turn, { reverse: true });
-    if (questions) injectInlineLaunchButton(turn, questions);
+    const text = turn.textContent || "";
+    if (/"q"\s*:/.test(text) && /"o"\s*:/.test(text)) injectInlineLaunchButton(turn);
   }
 
   function scanRecentTurns(limit = 4) {
