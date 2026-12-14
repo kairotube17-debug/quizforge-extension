@@ -266,9 +266,13 @@
         <hr class="divider" />
 
         <div class="settings-block">
-          <h3>Disk Auto-Backup</h3>
-          <p class="muted-text">Link a local JSON file to keep an updated copy of your QuizForge data.</p>
-          <button type="button" id="link-auto-backup-btn" class="btn btn-ghost">Link Auto-Backup File</button>
+          <h3>Auto-Backup to Downloads</h3>
+          <p class="muted-text">Automatically save backups to Downloads/QuizForge/quizforge-autobackup.json.</p>
+          <label class="auto-backup-toggle" for="auto-backup-toggle">
+            <input id="auto-backup-toggle" type="checkbox" role="switch" checked />
+            <span class="auto-backup-switch" aria-hidden="true"></span>
+            <span>Enable automatic backups</span>
+          </label>
         </div>
 
         <hr class="divider" />

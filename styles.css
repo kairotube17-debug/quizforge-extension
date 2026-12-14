@@ -1011,6 +1011,60 @@ body {
   font-size: 15.5px;
 }
 
+.auto-backup-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.auto-backup-toggle input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.auto-backup-switch {
+  position: relative;
+  width: 42px;
+  height: 24px;
+  flex-shrink: 0;
+  border: 1px solid var(--input-border);
+  border-radius: 999px;
+  background: var(--remaining-bg);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.auto-backup-switch::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  content: "";
+  transition: transform 0.15s ease;
+}
+
+.auto-backup-toggle input:checked + .auto-backup-switch {
+  border-color: var(--accent-violet);
+  background: var(--accent-violet);
+}
+
+.auto-backup-toggle input:checked + .auto-backup-switch::after {
+  transform: translateX(18px);
+}
+
+.auto-backup-toggle input:focus-visible + .auto-backup-switch {
+  outline: 2px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
 .divider {
   border: none;
   border-top: 1px solid var(--glass-border);

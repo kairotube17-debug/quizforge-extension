@@ -9,7 +9,8 @@
     SUBJECTS: "subjects",
     THEME: "theme",
     PENDING_QUIZ: "pendingQuiz",
-    ACTIVE_SESSION: "activeSession"
+    ACTIVE_SESSION: "activeSession",
+    AUTO_BACKUP: "autoBackupEnabled"
   };
 
   // App State
@@ -18,12 +19,12 @@
     theme: "dark",
     currentSubjectId: null,
     pendingQuiz: null,
+    autoBackupEnabled: true,
     session: null // active quiz session
   };
   let answerSavePromise = Promise.resolve();
   let sessionSavePromise = Promise.resolve();
-  let backupWriteQueue = Promise.resolve();
-  let backupHandlePromise = null;
+  let autoBackupTimer = null;
 
   // DOM References
   const views = {
@@ -110,7 +111,7 @@
     pasteJsonError: document.getElementById("paste-json-error"),
 
     modalSettings: document.getElementById("modal-settings"),
-    linkAutoBackupBtn: document.getElementById("link-auto-backup-btn"),
+    autoBackupToggle: document.getElementById("auto-backup-toggle"),
     exportBackupBtn: document.getElementById("export-backup-btn"),
     importFileInput: document.getElementById("import-file-input"),
     importStatus: document.getElementById("import-status")
@@ -183,56 +184,6 @@
   }
 
   // Storage helpers
-  function openBackupDatabase() {
-    return new Promise((resolve, reject) => {
-      const request = indexedDB.open("quizforge_handles", 1);
-      request.onupgradeneeded = () => {
-        if (!request.result.objectStoreNames.contains("handles")) {
-          request.result.createObjectStore("handles");
-        }
-      };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(request.error || new Error("Unable to open backup handle storage."));
-    });
-  }
-
-  function getLinkedBackupHandle() {
-    if (!backupHandlePromise) {
-      backupHandlePromise = openBackupDatabase().then((database) => new Promise((resolve, reject) => {
-        const request = database.transaction("handles", "readonly").objectStore("handles").get("autoBackup");
-        request.onsuccess = () => {
-          database.close();
-          resolve(request.result || null);
-        };
-        request.onerror = () => {
-          database.close();
-          reject(request.error || new Error("Unable to read backup file handle."));
-        };
-      }));
-    }
-    return backupHandlePromise;
-  }
-
-  function storeLinkedBackupHandle(handle) {
-    return openBackupDatabase().then((database) => new Promise((resolve, reject) => {
-      const transaction = database.transaction("handles", "readwrite");
-      transaction.objectStore("handles").put(handle, "autoBackup");
-      transaction.oncomplete = () => {
-        database.close();
-        backupHandlePromise = Promise.resolve(handle);
-        resolve();
-      };
-      transaction.onerror = () => {
-        database.close();
-        reject(transaction.error || new Error("Unable to save backup file handle."));
-      };
-      transaction.onabort = () => {
-        database.close();
-        reject(transaction.error || new Error("Backup file handle storage was aborted."));
-      };
-    }));
-  }
-
   function createBackupPayload() {
     return {
       app: "QuizForge",
@@ -247,21 +198,24 @@
     };
   }
 
-  async function writeLinkedBackup() {
-    try {
-      const handle = await getLinkedBackupHandle();
-      if (!handle || await handle.queryPermission({ mode: "readwrite" }) !== "granted") return;
-      const writable = await handle.createWritable();
-      await writable.write(JSON.stringify(createBackupPayload(), null, 2));
-      await writable.close();
-    } catch {
-      // Disk backups are best-effort; local extension storage remains authoritative.
-    }
-  }
-
-  function scheduleDiskBackup() {
-    backupWriteQueue = backupWriteQueue.catch(() => {}).then(writeLinkedBackup);
-    return backupWriteQueue;
+  function triggerAutoBackup() {
+    if (!state.autoBackupEnabled) return;
+    if (autoBackupTimer) clearTimeout(autoBackupTimer);
+    autoBackupTimer = setTimeout(() => {
+      autoBackupTimer = null;
+      if (!state.autoBackupEnabled) return;
+      const backup = JSON.stringify(createBackupPayload());
+      const url = `data:application/json;charset=utf-8,${encodeURIComponent(backup)}`;
+      chrome.downloads.download({
+        url,
+        filename: "QuizForge/quizforge-autobackup.json",
+        conflictAction: "overwrite",
+        saveAs: false
+      }, () => {
+        const error = chrome.runtime.lastError;
+        if (error) console.error("Unable to create automatic QuizForge backup:", error.message);
+      });
+    }, 2000);
   }
 
   function storageSet(values) {
@@ -269,7 +223,7 @@
       chrome.storage.local.set(values, () => {
         const error = chrome.runtime.lastError;
         if (error) reject(new Error(error.message));
-        else scheduleDiskBackup().then(resolve, resolve);
+        else resolve();
       });
     });
   }
@@ -287,18 +241,30 @@
   function loadStorage() {
     return new Promise((resolve) => {
       chrome.storage.local.get(
-        [STORAGE_KEYS.SUBJECTS, STORAGE_KEYS.THEME, STORAGE_KEYS.PENDING_QUIZ, STORAGE_KEYS.ACTIVE_SESSION],
+        [
+          STORAGE_KEYS.SUBJECTS,
+          STORAGE_KEYS.THEME,
+          STORAGE_KEYS.PENDING_QUIZ,
+          STORAGE_KEYS.ACTIVE_SESSION,
+          STORAGE_KEYS.AUTO_BACKUP
+        ],
         (data) => {
           state.subjects = Array.isArray(data.subjects) ? data.subjects.map(normalizeSubject) : [];
           state.theme = data.theme === "light" ? "light" : "dark";
           state.pendingQuiz = data.pendingQuiz || null;
+          state.autoBackupEnabled = data[STORAGE_KEYS.AUTO_BACKUP] !== false;
+          if (data[STORAGE_KEYS.AUTO_BACKUP] === undefined) {
+            storageSet({ [STORAGE_KEYS.AUTO_BACKUP]: true }).catch((error) => {
+              console.error("Unable to initialize auto-backup setting:", error);
+            });
+          }
           const activeSession = data[STORAGE_KEYS.ACTIVE_SESSION];
           state.session = activeSession && Array.isArray(activeSession.questions) && activeSession.questions.length > 0 &&
             state.subjects.some((subject) => subject.id === activeSession.subjectId)
             ? activeSession
             : null;
           if (activeSession && !state.session) {
-            storageRemove(STORAGE_KEYS.ACTIVE_SESSION).then(scheduleDiskBackup).catch(() => {});
+            storageRemove(STORAGE_KEYS.ACTIVE_SESSION).catch(() => {});
           }
           resolve();
         }
@@ -324,7 +290,6 @@
     await sessionSavePromise.catch(() => {});
     await storageRemove(STORAGE_KEYS.ACTIVE_SESSION);
     state.session = null;
-    await scheduleDiskBackup();
   }
 
   function persistSession() {
@@ -341,32 +306,6 @@
     sessionSavePromise = answerSavePromise;
     answerSavePromise.catch((error) => console.error("Unable to save answer progress:", error));
     return answerSavePromise;
-  }
-
-  async function linkAutoBackupFile() {
-    if (typeof window.showSaveFilePicker !== "function") {
-      showToast("This browser does not support linking an auto-backup file.");
-      return;
-    }
-    try {
-      const handle = await window.showSaveFilePicker({
-        suggestedName: "quizforge-backup.json",
-        types: [{ description: "QuizForge JSON backup", accept: { "application/json": [".json"] } }]
-      });
-      let permission = await handle.queryPermission({ mode: "readwrite" });
-      if (permission !== "granted" && typeof handle.requestPermission === "function") {
-        permission = await handle.requestPermission({ mode: "readwrite" });
-      }
-      if (permission !== "granted") {
-        showToast("Read/write permission was not granted for the backup file.");
-        return;
-      }
-      await storeLinkedBackupHandle(handle);
-      await scheduleDiskBackup();
-      showToast("Auto-backup linked. QuizForge will update this file after data changes.");
-    } catch (error) {
-      if (error.name !== "AbortError") showToast(`Unable to link backup file: ${error.message}`);
-    }
   }
 
   function createExplanationElement(text, className = "") {
@@ -506,8 +445,10 @@
       delBtn.type = "button";
       delBtn.className = "btn btn-danger-outline btn-sm";
       setupTwoTapDelete(delBtn, "Delete", "Tap again to delete", async () => {
+        const removedWrongBank = (subj.wrongBank || []).length > 0;
         state.subjects = state.subjects.filter((s) => s.id !== subj.id);
         await saveSubjects();
+        if (removedWrongBank) triggerAutoBackup();
         renderHome();
         showToast(`Deleted "${subj.name}".`);
       });
@@ -826,6 +767,7 @@
 
     const now = Date.now();
     const questionId = getWrongBankQuestionId({ q: question.q, o: question.originalO });
+    let wrongBankUpdated = false;
     if (session.mode === "normal" && !question.isCorrect) {
       if (!Array.isArray(subject.wrongBank)) subject.wrongBank = [];
       const index = subject.wrongBank.findIndex((item) => getWrongBankQuestionId(item) === questionId);
@@ -841,6 +783,7 @@
       };
       if (index === -1) subject.wrongBank.push(wrongItem);
       else subject.wrongBank[index] = wrongItem;
+      wrongBankUpdated = true;
     } else if (session.mode === "retry") {
       const bankItem = (subject.wrongBank || []).find((item) => getWrongBankQuestionId(item) === questionId);
       if (bankItem) {
@@ -858,8 +801,10 @@
           normalizedItem.dueAt = now;
           subject.wrongBank[subject.wrongBank.indexOf(bankItem)] = normalizedItem;
         }
+        wrongBankUpdated = true;
       }
     }
+    if (wrongBankUpdated) triggerAutoBackup();
   }
 
   async function finishQuizSession() {
@@ -890,6 +835,7 @@
     } catch (error) {
       showToast(`Quiz finished, but its saved session could not be cleared: ${error.message}`);
     }
+    triggerAutoBackup();
 
     renderResults({
       session,
@@ -1085,7 +1031,17 @@ ${JSON.stringify(selected, null, 2)}`;
       }
     });
     els.copyBoosterPromptBtn.addEventListener("click", copyBoosterPrompt);
-    els.linkAutoBackupBtn.addEventListener("click", linkAutoBackupFile);
+    els.autoBackupToggle.addEventListener("change", () => {
+      state.autoBackupEnabled = els.autoBackupToggle.checked;
+      storageSet({ [STORAGE_KEYS.AUTO_BACKUP]: state.autoBackupEnabled }).catch((error) => {
+        console.error("Unable to save auto-backup setting:", error);
+      });
+      if (state.autoBackupEnabled) triggerAutoBackup();
+      else if (autoBackupTimer) {
+        clearTimeout(autoBackupTimer);
+        autoBackupTimer = null;
+      }
+    });
     document.addEventListener("keydown", handlePlayerKeydown);
 
     els.themeToggleBtn.addEventListener("click", () => {
@@ -1416,6 +1372,7 @@ ${JSON.stringify(selected, null, 2)}`;
           state.session = importedSession;
           await saveActiveSession();
         }
+        triggerAutoBackup();
         renderHome();
         setImportStatus(
           `Successfully imported ${importedSubjects.length} subject(s) (${mode} mode).`,
@@ -1439,6 +1396,7 @@ ${JSON.stringify(selected, null, 2)}`;
   // Initialize
   async function init() {
     await loadStorage();
+    els.autoBackupToggle.checked = state.autoBackupEnabled;
     applyTheme(state.theme);
     bindEvents();
     renderHome();
