@@ -585,3 +585,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .active-session-card .btn-primary{background:#FFFFFF;color:#000000}
 .active-session-card .btn-ghost{border-color:#2E323B;background:#24272E;color:#FFFFFF}
 .active-session-card .btn-ghost:hover:not(:disabled){border-color:#0099FF;background:#1B1D22;color:#FFFFFF}
+@media (max-width:768px){
+  .topbar-actions #theme-toggle-btn{display:none!important}
+}
+@media (max-width:640px){
+  .topbar-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
+}

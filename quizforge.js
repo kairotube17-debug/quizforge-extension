@@ -644,7 +644,7 @@
   function applyTheme(theme) {
     state.theme = theme;
     document.documentElement.setAttribute("data-theme", theme);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#000000" : "#F7F1EF");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#131417" : "#F7F1EF");
     if (theme === "dark") {
       els.themeIcon.textContent = "Sun";
       els.themeLabel.textContent = "Light";
@@ -1952,6 +1952,11 @@ ${JSON.stringify(selected, null, 2)}`;
 
   // Initialize
   async function init() {
+    if ("serviceWorker" in navigator && window.location.protocol.startsWith("http")) {
+      navigator.serviceWorker.register("./sw.js").catch((error) => {
+        console.error("Unable to register QuizForge service worker:", error);
+      });
+    }
     await loadStorage();
     initializeNavigationHistory();
     els.autoBackupSetting.classList.toggle("hidden", !isExtension);
