@@ -4,10 +4,10 @@
   "start_url": "./quizforge.html",
   "scope": "./",
   "display_override": ["fullscreen", "standalone"],
-  "display": "standalone",
+  "display": "fullscreen",
   "orientation": "portrait",
   "background_color": "#131417",
-  "theme_color": "#1B1D22",
+  "theme_color": "#131417",
   "icons": [
     {
       "src": "./icons/icon-192.png",
