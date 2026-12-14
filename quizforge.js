@@ -35,6 +35,7 @@
   let syncPromise = null;
   let syncAgainRequested = false;
   let lastSyncAt = 0;
+  let handlingHistoryPop = false;
 
   // DOM References
   const views = {
@@ -657,7 +658,141 @@
   }
 
   // View Navigation
+  function getVisibleViewName() {
+    return Object.entries(views).find(([, element]) => !element.classList.contains("hidden"))?.[0] || "home";
+  }
+
+  function isSameRoute(route, viewName, subjectId) {
+    return route?.view === viewName && (route.subjectId || null) === (subjectId || null);
+  }
+
+  function syncViewHistory(viewName) {
+    if (handlingHistoryPop || !window.history?.pushState) return;
+
+    const subjectId = viewName === "home" ? null : state.currentSubjectId;
+    const current = window.history.state;
+    if (current?.quizForge && isSameRoute(current, viewName, subjectId)) return;
+
+    const next = { quizForge: true, view: viewName, subjectId: subjectId || null };
+    if (current?.quizForge && current.modal) {
+      window.history.replaceState({ ...current, ...next, modal: current.modal }, "", window.location.href);
+      return;
+    }
+
+    if (current?.quizForge && viewName === "results" && current.view === "player") {
+      next.previous = current.previous || { view: current.view, subjectId: current.subjectId || null };
+      window.history.replaceState(next, "", window.location.href);
+      return;
+    }
+
+    if (current?.quizForge) {
+      next.previous = {
+        view: current.view || "home",
+        subjectId: current.subjectId || null,
+        previous: current.previous || null
+      };
+      window.history.pushState(next, "", window.location.href);
+    } else {
+      window.history.replaceState(next, "", window.location.href);
+    }
+  }
+
+  function renderHistoryView(viewName, subjectId) {
+    state.currentSubjectId = viewName === "home" ? null : subjectId || null;
+    if (viewName === "home") {
+      renderHome();
+    } else if (viewName === "subject") {
+      renderSubject();
+    } else if (viewName === "player") {
+      renderPlayer();
+    } else if (viewName === "results") {
+      showView("results");
+    } else {
+      renderHome();
+    }
+  }
+
+  function handleHistoryPopState(event) {
+    const target = event.state;
+    if (!target?.quizForge) {
+      document.querySelectorAll(".modal-backdrop").forEach((modal) => modal.classList.add("hidden"));
+      return;
+    }
+
+    handlingHistoryPop = true;
+    try {
+      let viewName = ["home", "subject", "player", "results"].includes(target.view) ? target.view : "home";
+      let subjectId = viewName === "home" ? null : target.subjectId || null;
+      const currentView = getVisibleViewName();
+      let routeAdjusted = viewName !== target.view;
+
+      document.querySelectorAll(".modal-backdrop").forEach((modal) => {
+        modal.classList.toggle("hidden", modal.id !== target.modal);
+      });
+
+      if (viewName === "subject" && !state.subjects.some((subject) => subject.id === subjectId)) {
+        viewName = "home";
+        subjectId = null;
+        routeAdjusted = true;
+      } else if (viewName === "player" && (!state.session || state.session.subjectId !== subjectId)) {
+        viewName = state.subjects.some((subject) => subject.id === subjectId) ? "subject" : "home";
+        subjectId = viewName === "home" ? null : subjectId;
+        routeAdjusted = true;
+      }
+
+      if (routeAdjusted) {
+        window.history.replaceState({ ...target, view: viewName, subjectId }, "", window.location.href);
+      }
+
+      const routeChanged = currentView !== viewName ||
+        (viewName !== "home" && state.currentSubjectId !== subjectId);
+      if (routeChanged) renderHistoryView(viewName, subjectId);
+      else showView(viewName);
+    } finally {
+      handlingHistoryPop = false;
+    }
+  }
+
+  function initializeNavigationHistory() {
+    const existing = window.history.state;
+    const initial = {
+      ...(existing && typeof existing === "object" ? existing : {}),
+      quizForge: true,
+      view: "home",
+      subjectId: null
+    };
+    delete initial.modal;
+    delete initial.previous;
+    window.history.replaceState(initial, "", window.location.href);
+    window.addEventListener("popstate", handleHistoryPopState);
+  }
+
+  function navigateBackTo(viewName, subjectId = null) {
+    const routeSubjectId = viewName === "home" ? null : subjectId || null;
+    const current = window.history.state;
+    if (current?.quizForge && !current.modal) {
+      let previous = current.previous;
+      let backSteps = 1;
+      while (previous) {
+        if (isSameRoute(previous, viewName, routeSubjectId)) {
+          window.history.go(-backSteps);
+          return;
+        }
+        previous = previous.previous;
+        backSteps++;
+      }
+    }
+
+    if (current?.quizForge) {
+      const replacement = { ...current, view: viewName, subjectId: routeSubjectId };
+      delete replacement.modal;
+      window.history.replaceState(replacement, "", window.location.href);
+    }
+    renderHistoryView(viewName, routeSubjectId);
+  }
+
   function showView(viewName) {
+    syncViewHistory(viewName);
     Object.entries(views).forEach(([key, el]) => {
       el.classList.toggle("hidden", key !== viewName);
     });
@@ -1248,11 +1383,28 @@
 
   // Modals
   function openModal(modalEl) {
+    if (!modalEl) return;
+    if (!modalEl.classList.contains("hidden") && window.history.state?.modal === modalEl.id) return;
+    const current = window.history.state;
+    if (current?.quizForge && current.modal !== modalEl.id) {
+      window.history.pushState({ ...current, modal: modalEl.id }, "", window.location.href);
+    }
     modalEl.classList.remove("hidden");
   }
 
-  function closeModal(modalEl) {
+  function closeModal(modalEl, { historyBack = false } = {}) {
+    if (!modalEl) return;
+    const current = window.history.state;
+    if (historyBack && current?.quizForge && current.modal === modalEl.id) {
+      window.history.back();
+      return;
+    }
     modalEl.classList.add("hidden");
+    if (current?.quizForge && current.modal === modalEl.id) {
+      const replacement = { ...current };
+      delete replacement.modal;
+      window.history.replaceState(replacement, "", window.location.href);
+    }
   }
 
   function openPendingQuizModal() {
@@ -1355,7 +1507,7 @@ ${JSON.stringify(selected, null, 2)}`;
   function bindEvents() {
     document.getElementById("brand-home-btn").addEventListener("click", renderHome);
     document.getElementById("dock-home-btn").addEventListener("click", renderHome);
-    document.getElementById("back-to-home-btn").addEventListener("click", renderHome);
+    document.getElementById("back-to-home-btn").addEventListener("click", () => navigateBackTo("home"));
     els.resumeActiveSessionBtn.addEventListener("click", () => {
       if (!state.session) return;
       state.currentSubjectId = state.session.subjectId;
@@ -1403,7 +1555,7 @@ ${JSON.stringify(selected, null, 2)}`;
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const id = btn.getAttribute("data-close-modal");
-        closeModal(document.getElementById(id));
+        closeModal(document.getElementById(id), { historyBack: true });
       });
     });
 
@@ -1453,7 +1605,7 @@ ${JSON.stringify(selected, null, 2)}`;
     const discardPending = async () => {
       try {
         await clearPendingQuiz();
-        closeModal(els.modalPendingQuiz);
+        closeModal(els.modalPendingQuiz, { historyBack: true });
       } catch (error) {
         showToast(`Unable to discard pending quiz: ${error.message}`);
       }
@@ -1614,12 +1766,12 @@ ${JSON.stringify(selected, null, 2)}`;
     });
 
     document.getElementById("exit-quiz-btn").addEventListener("click", () => {
-      renderSubject();
+      navigateBackTo("subject", state.currentSubjectId);
     });
 
     document.getElementById("results-back-subject-btn").addEventListener("click", () => {
       state.session = null;
-      renderSubject();
+      navigateBackTo("subject", state.currentSubjectId);
     });
 
     // Settings & Backup
@@ -1801,6 +1953,7 @@ ${JSON.stringify(selected, null, 2)}`;
   // Initialize
   async function init() {
     await loadStorage();
+    initializeNavigationHistory();
     els.autoBackupSetting.classList.toggle("hidden", !isExtension);
     els.autoBackupToggle.checked = state.autoBackupEnabled;
     els.gistIdInput.value = state.gistId;

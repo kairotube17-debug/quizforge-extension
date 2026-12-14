@@ -55,11 +55,11 @@
 .qf-launch-wrap{background:#1f1d3a;border-color:#3a3762;color:#eeedf8}
 #quizforge-toolbar button:focus-visible,#quizforge-toolbar input:focus-visible,.qf-launch-btn:focus-visible{outline:2px solid #f27db0;outline-offset:2px}
 
-#quizforge-toolbar,.qf-launch-wrap{background:#0D0D0F;border-color:#242428;color:#FFFFFF}
-.qf-tb-header{background:#000000;border-color:#242428}
+#quizforge-toolbar,.qf-launch-wrap{background:#1B1D22;border-color:#2E323B;color:#FFFFFF}
+.qf-tb-header{background:#1B1D22;border-color:#2E323B}
 .qf-tb-brand,.qf-tb-row,.qf-tb-check-label{color:#FFFFFF}
 .qf-tb-dot{background:#0099FF;border-color:#0099FF}
-.qf-tb-input,.qf-tb-select{background:#000000;border-color:#242428;color:#FFFFFF}
+.qf-tb-input,.qf-tb-select{background:#24272E;border-color:#2E323B;color:#FFFFFF}
 .qf-tb-input:focus,.qf-tb-select:focus{border-color:#0099FF;outline-color:#0099FF}
 .qf-tb-check-label input[type="checkbox"]{accent-color:#0099FF}
 .qf-tb-btn,.qf-launch-btn{background:#0099FF;border-color:#0099FF;color:#FFFFFF}
