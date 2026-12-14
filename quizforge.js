@@ -644,7 +644,7 @@
   function applyTheme(theme) {
     state.theme = theme;
     document.documentElement.setAttribute("data-theme", theme);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#131417" : "#F7F1EF");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#1B1D22" : "#F7F1EF");
     if (theme === "dark") {
       els.themeIcon.textContent = "Sun";
       els.themeLabel.textContent = "Light";
