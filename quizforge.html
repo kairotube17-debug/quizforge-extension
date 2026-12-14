@@ -127,26 +127,26 @@
           <span id="player-mode-pill" class="mode-pill hidden">Retry Mode</span>
           <h2 id="player-quiz-title" class="player-quiz-title">Quiz</h2>
         </div>
-        <div id="player-progress-text" class="progress-counter">1 / 35</div>
       </div>
 
-      <!-- Segmented Live Bar -->
+      <!-- Quiz progress and direct question navigation -->
       <div class="segmented-stats">
-        <div id="question-map" class="question-map" aria-hidden="true"></div>
-        <div class="segmented-bar" aria-label="Quiz progress breakdown">
-          <div id="seg-correct" class="seg seg-correct" style="width: 0%"></div>
-          <div id="seg-wrong" class="seg seg-wrong" style="width: 0%"></div>
-          <div id="seg-remaining" class="seg seg-remaining" style="width: 100%"></div>
+        <div class="progress-overview">
+          <div id="player-progress-text" class="progress-counter" aria-live="polite">1 / 35</div>
+          <div class="segmented-legend" aria-label="Answer summary">
+            <span class="legend-item">Correct: <strong id="stat-correct">0</strong></span>
+            <span class="legend-item">Wrong: <strong id="stat-wrong">0</strong></span>
+            <span class="legend-item">Unanswered: <strong id="stat-remaining">0</strong></span>
+          </div>
         </div>
-        <div class="segmented-legend">
-          <span class="legend-item"><span class="dot dot-correct"></span> Correct: <strong id="stat-correct">0</strong></span>
-          <span class="legend-item"><span class="dot dot-wrong"></span> Wrong: <strong id="stat-wrong">0</strong></span>
-          <span class="legend-item"><span class="dot dot-remaining"></span> Remaining: <strong id="stat-remaining">0</strong></span>
+        <div id="question-map" class="question-map" role="group" aria-label="Jump to question"></div>
+        <div class="segmented-bar" role="progressbar" aria-label="Quiz navigation progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="seg-progress" class="seg-progress"></div>
         </div>
       </div>
 
       <!-- Question Card -->
-      <div class="glass-card question-card">
+      <div class="glass-card question-card" id="question-card">
         <div class="question-meta">
           <span id="question-type-badge" class="type-badge">Multiple Choice</span>
         </div>
@@ -159,7 +159,7 @@
 
       <div class="player-nav">
         <button type="button" id="prev-question-btn" class="btn btn-ghost">← Back</button>
-        <button type="button" id="next-question-btn" class="btn btn-primary" disabled>Next →</button>
+        <button type="button" id="next-question-btn" class="btn btn-primary">Next →</button>
       </div>
     </section>
 
@@ -172,6 +172,7 @@
         <div class="results-counts">
           <span class="res-pill res-correct"><strong id="results-correct-count">0</strong> Correct</span>
           <span class="res-pill res-wrong"><strong id="results-wrong-count">0</strong> Wrong</span>
+          <span class="res-pill res-skipped"><strong id="results-skipped-count">0</strong> Skipped</span>
         </div>
         <p id="results-bank-note" class="muted-text"></p>
         <div class="results-actions">

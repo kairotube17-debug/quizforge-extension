@@ -78,9 +78,10 @@
     playerModePill: document.getElementById("player-mode-pill"),
     playerQuizTitle: document.getElementById("player-quiz-title"),
     playerProgressText: document.getElementById("player-progress-text"),
-    segCorrect: document.getElementById("seg-correct"),
-    segWrong: document.getElementById("seg-wrong"),
-    segRemaining: document.getElementById("seg-remaining"),
+    progressBar: document.querySelector(".segmented-bar"),
+    progressFill: document.getElementById("seg-progress"),
+    questionMap: document.getElementById("question-map"),
+    questionCard: document.getElementById("question-card"),
     statCorrect: document.getElementById("stat-correct"),
     statWrong: document.getElementById("stat-wrong"),
     statRemaining: document.getElementById("stat-remaining"),
@@ -96,6 +97,7 @@
     resultsPercentage: document.getElementById("results-percentage"),
     resultsCorrectCount: document.getElementById("results-correct-count"),
     resultsWrongCount: document.getElementById("results-wrong-count"),
+    resultsSkippedCount: document.getElementById("results-skipped-count"),
     resultsBankNote: document.getElementById("results-bank-note"),
     resultsRetryWrongBtn: document.getElementById("results-retry-wrong-btn"),
     missedSection: document.getElementById("missed-section"),
@@ -1147,7 +1149,7 @@
     els.playerModePill.classList.toggle("hidden", session.mode !== "retry");
     els.playerProgressText.textContent = `${idx + 1} / ${total}`;
 
-    // Segmented progress stats
+    // Progress reflects the current position; answer totals remain available at a glance.
     let correctCount = 0;
     let wrongCount = 0;
     for (const q of session.questions) {
@@ -1162,15 +1164,24 @@
     els.statWrong.textContent = String(wrongCount);
     els.statRemaining.textContent = String(remainingCount);
 
-    els.segCorrect.style.width = `${(correctCount / total) * 100}%`;
-    els.segWrong.style.width = `${(wrongCount / total) * 100}%`;
-    els.segRemaining.style.width = `${(remainingCount / total) * 100}%`;
-    document.getElementById("question-map").replaceChildren(...session.questions.map((item, i) => {
-      const tick = document.createElement("i");
-      if (item.selectedAnswer !== null) tick.classList.add(item.isCorrect ? "ok" : "bad");
-      if (i === idx) tick.classList.add("now");
-      return tick;
+    const progressPercent = ((idx + 1) / total) * 100;
+    els.progressFill.style.width = `${progressPercent}%`;
+    els.progressBar.setAttribute("aria-valuenow", String(Math.round(progressPercent)));
+    els.questionMap.replaceChildren(...session.questions.map((item, i) => {
+      const pill = document.createElement("button");
+      pill.type = "button";
+      pill.textContent = String(i + 1);
+      pill.setAttribute("aria-label", `Question ${i + 1}${item.selectedAnswer === null ? ", unanswered" : item.isCorrect ? ", answered correctly" : ", answered incorrectly"}${i === idx ? ", current question" : ""}`);
+      if (i === idx) {
+        pill.classList.add("is-current");
+        pill.setAttribute("aria-current", "step");
+      }
+      if (item.selectedAnswer !== null) pill.classList.add(item.isCorrect ? "is-correct" : "is-wrong");
+      pill.addEventListener("click", () => jumpToQuestion(i));
+      return pill;
     }));
+    const activePill = els.questionMap.querySelector(".is-current");
+    activePill?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
 
     // Question card
     const answered = current.selectedAnswer !== null;
@@ -1220,8 +1231,16 @@
     });
 
     els.prevQuestionBtn.disabled = idx === 0;
-    els.nextQuestionBtn.disabled = !answered;
     els.nextQuestionBtn.textContent = idx === total - 1 ? "Finish Quiz" : "Next →";
+  }
+
+  function jumpToQuestion(index) {
+    if (!state.session || !Number.isInteger(index)) return;
+    const targetIndex = Math.max(0, Math.min(index, state.session.questions.length - 1));
+    if (targetIndex === state.session.currentIndex) return;
+    state.session.currentIndex = targetIndex;
+    persistSession();
+    renderPlayer();
   }
 
   function recordQuestionAnswer(session, question) {
@@ -1294,14 +1313,18 @@
 
     const total = session.questions.length;
     const correctQuestions = session.questions.filter((q) => q.isCorrect);
+    const wrongQuestions = session.questions.filter((q) => q.selectedAnswer !== null && !q.isCorrect);
+    const skippedCount = session.questions.filter((q) => q.selectedAnswer === null).length;
     const missedQuestions = session.questions.filter((q) => !q.isCorrect);
     const subject = state.subjects.find((item) => item.id === session.subjectId);
     const bankNote = session.mode === "practice"
       ? "Practice complete. Wrong-Answer Bank unchanged."
       : session.mode === "retry"
         ? `Spaced review updated. ${subject?.wrongBank?.length || 0} items remain in the Wrong-Answer Bank.`
-        : missedQuestions.length > 0
-          ? "Missed questions were added to the Wrong-Answer Bank."
+        : wrongQuestions.length > 0
+          ? `${wrongQuestions.length} incorrect ${wrongQuestions.length === 1 ? "answer was" : "answers were"} added to the Wrong-Answer Bank${skippedCount ? `; ${skippedCount} ${skippedCount === 1 ? "question was" : "questions were"} skipped` : ""}.`
+          : skippedCount > 0
+            ? `${skippedCount} ${skippedCount === 1 ? "question was" : "questions were"} skipped. Skipped questions were not added to the Wrong-Answer Bank.`
           : "Perfect score! No questions were added to the Wrong-Answer Bank.";
 
     try {
@@ -1315,12 +1338,14 @@
       session,
       total,
       correctCount: correctQuestions.length,
+      wrongCount: wrongQuestions.length,
+      skippedCount,
       missedQuestions,
       bankNote
     });
   }
 
-  function renderResults({ session, total, correctCount, missedQuestions, bankNote }) {
+  function renderResults({ session, total, correctCount, wrongCount, skippedCount, missedQuestions, bankNote }) {
     showView("results");
 
     const pct = total > 0 ? Math.round((correctCount / total) * 100) : 0;
@@ -1329,15 +1354,17 @@
     els.resultsPercentage.textContent = `${pct}%`;
     els.resultsPercentage.style.setProperty("--pct", pct);
     els.resultsCorrectCount.textContent = String(correctCount);
-    els.resultsWrongCount.textContent = String(missedQuestions.length);
+    els.resultsWrongCount.textContent = String(wrongCount);
+    els.resultsSkippedCount.textContent = String(skippedCount);
     els.resultsBankNote.textContent = bankNote;
 
-    els.resultsRetryWrongBtn.classList.toggle("hidden", missedQuestions.length === 0);
+    const retryQuestions = missedQuestions.filter((question) => question.selectedAnswer !== null && !question.isCorrect);
+    els.resultsRetryWrongBtn.classList.toggle("hidden", retryQuestions.length === 0);
     els.resultsRetryWrongBtn.onclick = () => {
       startQuizSession({
         subjectId: session.subjectId,
         title: `${session.title} (Retry Wrong)`,
-        rawQuestions: missedQuestions.map((m) => ({
+        rawQuestions: retryQuestions.map((m) => ({
           q: m.q,
           o: m.originalO,
           ...(typeof m.e === "string" ? { e: m.e } : {}),
@@ -1367,7 +1394,7 @@
 
       const yours = document.createElement("div");
       yours.className = "ans-yours";
-      yours.textContent = `Your answer: ${m.selectedAnswer}`;
+      yours.textContent = m.selectedAnswer === null ? "Your answer: Skipped" : `Your answer: ${m.selectedAnswer}`;
 
       const exact = document.createElement("div");
       exact.className = "ans-correct";
@@ -1746,24 +1773,49 @@ ${JSON.stringify(selected, null, 2)}`;
 
     // Player Navigation
     els.prevQuestionBtn.addEventListener("click", () => {
-      if (state.session && state.session.currentIndex > 0) {
-        state.session.currentIndex--;
-        persistSession();
-        renderPlayer();
-      }
+      if (state.session && state.session.currentIndex > 0) jumpToQuestion(state.session.currentIndex - 1);
     });
 
     els.nextQuestionBtn.addEventListener("click", () => {
       if (!state.session) return;
       const isLast = state.session.currentIndex === state.session.questions.length - 1;
       if (isLast) {
+        const firstUnanswered = state.session.questions.findIndex((question) => question.selectedAnswer === null);
+        const unansweredCount = state.session.questions.filter((question) => question.selectedAnswer === null).length;
+        if (firstUnanswered !== -1 && !window.confirm(
+          `You have ${unansweredCount} unanswered ${unansweredCount === 1 ? "question" : "questions"}. Submit anyway? Choose Cancel to jump to the first unanswered question.`
+        )) {
+          jumpToQuestion(firstUnanswered);
+          return;
+        }
         finishQuizSession();
       } else {
-        state.session.currentIndex++;
-        persistSession();
-        renderPlayer();
+        jumpToQuestion(state.session.currentIndex + 1);
       }
     });
+
+    let touchStart = null;
+    els.questionCard.addEventListener("touchstart", (event) => {
+      if (event.touches.length !== 1) {
+        touchStart = null;
+        return;
+      }
+      touchStart = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+    }, { passive: true });
+    els.questionCard.addEventListener("touchend", (event) => {
+      if (!touchStart || !state.session || views.player.classList.contains("hidden")) return;
+      const touch = event.changedTouches[0];
+      const deltaX = touch.clientX - touchStart.x;
+      const deltaY = touch.clientY - touchStart.y;
+      touchStart = null;
+      if (Math.abs(deltaX) <= 50 || Math.abs(deltaX) <= Math.abs(deltaY)) return;
+      if (deltaX < 0 && state.session.currentIndex < state.session.questions.length - 1) {
+        jumpToQuestion(state.session.currentIndex + 1);
+      } else if (deltaX > 0 && state.session.currentIndex > 0) {
+        jumpToQuestion(state.session.currentIndex - 1);
+      }
+    }, { passive: true });
+    els.questionCard.addEventListener("touchcancel", () => { touchStart = null; }, { passive: true });
 
     document.getElementById("exit-quiz-btn").addEventListener("click", () => {
       navigateBackTo("subject", state.currentSubjectId);

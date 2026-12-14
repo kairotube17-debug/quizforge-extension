@@ -591,3 +591,109 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 @media (max-width:640px){
   .topbar-actions{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+
+/* Framer quiz progress and question navigator */
+.segmented-stats { margin-bottom: 18px; }
+.progress-overview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.progress-counter {
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.segmented-bar {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #24272E;
+  opacity: 1;
+}
+.seg-progress {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: #0099FF;
+  transition: width 260ms ease;
+}
+.segmented-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  margin: 0;
+  color: #8E8E93;
+  font-size: 11px;
+}
+.legend-item { gap: 4px; }
+.legend-item strong { color: #FFFFFF; font-weight: 600; }
+.question-map {
+  display: flex;
+  height: auto;
+  gap: 7px;
+  margin-top: 12px;
+  padding: 2px 2px 5px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #3A3D45 transparent;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+}
+.question-map::-webkit-scrollbar { height: 4px; }
+.question-map::-webkit-scrollbar-thumb { border-radius: 999px; background: #3A3D45; }
+.question-map button {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: #1B1D22;
+  color: #8E8E93;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  touch-action: manipulation;
+}
+.question-map button:hover { border-color: #3A3D45; color: #FFFFFF; }
+.question-map button.is-correct { background: rgba(22, 163, 74, 0.14); color: #79D89B; }
+.question-map button.is-wrong { background: rgba(220, 38, 38, 0.14); color: #F08B8B; }
+.question-map button.is-current {
+  border-color: #0099FF;
+  background: #0099FF;
+  color: #FFFFFF;
+  box-shadow: 0 0 0 2px rgba(0, 153, 255, 0.22);
+}
+.question-map button.is-current.is-correct,
+.question-map button.is-current.is-wrong { color: #FFFFFF; }
+.res-skipped { color: #8E8E93; }
+
+@media (max-width: 640px) {
+  .segmented-stats { margin-bottom: 14px; }
+  .progress-overview { align-items: flex-start; flex-direction: column; gap: 5px; }
+  .segmented-legend { justify-content: flex-start; gap: 10px; }
+  .question-map { gap: 6px; margin-top: 10px; }
+  .question-map button { width: 36px; height: 36px; flex-basis: 36px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .question-map { scroll-behavior: auto; }
+  .seg-progress { transition: none; }
+}
