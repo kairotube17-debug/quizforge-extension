@@ -2,7 +2,7 @@
  * QuizForge Content Script for Google AI Studio (https://aistudio.google.com/*)
  * 1. Injects a collapsible floating Prompt Injector Toolbar.
  * 2. Watches model responses with MutationObserver for valid {q, o} quiz JSON arrays.
- * 3. Injects a "🚀 Open in QuizForge" button to save pendingQuiz and open quizforge.html.
+ * 3. Injects an "Open in QuizForge" button to save pendingQuiz and open quizforge.html.
  */
 
 (() => {
@@ -359,7 +359,7 @@ SELF-CHECK BEFORE OUTPUT
       wrap.className = "qf-launch-wrap";
       wrap.innerHTML = `
         <span class="qf-launch-meta">QuizForge ready: <strong>${parsed.length}</strong> questions</span>
-        <button type="button" class="qf-launch-btn">🚀 Open in QuizForge</button>
+        <button type="button" class="qf-launch-btn">Open in QuizForge</button>
       `;
 
       const btn = wrap.querySelector(".qf-launch-btn");

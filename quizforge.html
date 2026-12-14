@@ -2,18 +2,15 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="theme-color" content="#070b16" />
+  <meta name="theme-color" content="#0b0c0e" />
   <title>QuizForge — Interactive Academic Quiz Studio</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="bg-orb bg-orb-1" aria-hidden="true"></div>
-  <div class="bg-orb bg-orb-2" aria-hidden="true"></div>
-
   <header class="topbar">
     <div class="topbar-left">
       <button type="button" id="brand-home-btn" class="brand-btn" title="Go to Home Dashboard">
@@ -26,11 +23,10 @@
     <div class="topbar-actions">
       <button type="button" id="cloud-sync-status" class="cloud-sync-status" data-status="local-only" aria-label="Sync QuizForge data with GitHub Gist">Local Only</button>
       <button type="button" id="theme-toggle-btn" class="icon-btn" title="Toggle Light/Dark Theme" aria-label="Toggle theme">
-        <span id="theme-icon">☀️</span>
+        <span id="theme-icon">Sun</span>
         <span id="theme-label">Light</span>
       </button>
       <button type="button" id="settings-btn" class="icon-btn" title="Backup & Settings">
-        <span>⚙️</span>
         <span>Settings</span>
       </button>
     </div>
@@ -65,7 +61,7 @@
       <div id="subjects-grid" class="subjects-grid"></div>
 
       <div id="home-empty-state" class="empty-state glass-card hidden">
-        <div class="empty-icon">📚</div>
+        <div class="empty-icon" aria-hidden="true">Subjects</div>
         <h2>No subjects yet</h2>
         <p>Create your first subject or generate a quiz in Google AI Studio and click <strong>Open in QuizForge</strong>.</p>
         <button type="button" id="empty-add-subject-btn" class="btn btn-primary">+ Create First Subject</button>
@@ -108,7 +104,7 @@
       <div id="quizzes-list" class="quizzes-list"></div>
 
       <div id="subject-empty-state" class="empty-state glass-card hidden">
-        <div class="empty-icon">📝</div>
+        <div class="empty-icon" aria-hidden="true">Quizzes</div>
         <h2>No saved quizzes in this subject</h2>
         <p>Generate a quiz in Google AI Studio or click <strong>Paste Quiz JSON</strong> above to add one manually.</p>
       </div>
@@ -161,8 +157,8 @@
         <div id="results-mode-label" class="results-eyebrow">Quiz Complete</div>
         <div id="results-percentage" class="results-percentage">0%</div>
         <div class="results-counts">
-          <span class="res-pill res-correct">✓ <strong id="results-correct-count">0</strong> Correct</span>
-          <span class="res-pill res-wrong">✕ <strong id="results-wrong-count">0</strong> Wrong</span>
+          <span class="res-pill res-correct"><strong id="results-correct-count">0</strong> Correct</span>
+          <span class="res-pill res-wrong"><strong id="results-wrong-count">0</strong> Wrong</span>
         </div>
         <p id="results-bank-note" class="muted-text"></p>
         <div class="results-actions">
@@ -201,7 +197,7 @@
   <div id="modal-pending-quiz" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-pending-title">
     <div class="modal glass-card">
       <div class="modal-header">
-        <h2 id="modal-pending-title">🚀 Import Quiz from AI Studio</h2>
+        <h2 id="modal-pending-title">Import Quiz from AI Studio</h2>
         <button type="button" id="dismiss-pending-btn" class="modal-close" aria-label="Dismiss">×</button>
       </div>
       <form id="pending-quiz-form" class="modal-body">

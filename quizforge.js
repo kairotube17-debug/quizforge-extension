@@ -644,10 +644,10 @@
     state.theme = theme;
     document.documentElement.setAttribute("data-theme", theme);
     if (theme === "dark") {
-      els.themeIcon.textContent = "☀️";
+      els.themeIcon.textContent = "Sun";
       els.themeLabel.textContent = "Light";
     } else {
-      els.themeIcon.textContent = "🌙";
+      els.themeIcon.textContent = "Moon";
       els.themeLabel.textContent = "Dark";
     }
     storageSet({ [STORAGE_KEYS.THEME]: theme }).catch((error) => {
@@ -1075,7 +1075,7 @@
 
     els.prevQuestionBtn.disabled = idx === 0;
     els.nextQuestionBtn.disabled = !answered;
-    els.nextQuestionBtn.textContent = idx === total - 1 ? "Finish Quiz ✓" : "Next →";
+    els.nextQuestionBtn.textContent = idx === total - 1 ? "Finish Quiz" : "Next →";
   }
 
   function recordQuestionAnswer(session, question) {
