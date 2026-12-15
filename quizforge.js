@@ -36,6 +36,7 @@
   let syncAgainRequested = false;
   let lastSyncAt = 0;
   let handlingHistoryPop = false;
+  const expandedLectureKeys = new Set();
 
   // DOM References
   const views = {
@@ -156,6 +157,49 @@
     if (value === null || value === undefined || value === "") return fallback;
     const timestamp = Number(value);
     return Number.isFinite(timestamp) && timestamp >= 0 ? timestamp : fallback;
+  }
+
+  function getQuizTimestamp(quiz) {
+    for (const value of [quiz?.createdAt, quiz?.addedAt]) {
+      if (value === null || value === undefined || value === "") continue;
+      const timestamp = Number(value);
+      if (Number.isFinite(timestamp) && timestamp > 0) return timestamp;
+      if (typeof value === "string") {
+        const parsed = Date.parse(value);
+        if (Number.isFinite(parsed)) return parsed;
+      }
+    }
+    return null;
+  }
+
+  function cleanLectureTitle(title) {
+    return String(title || "Untitled Quiz").trim().replace(/\s+/g, " ");
+  }
+
+  function getLectureGroups(quizzes) {
+    const groupsByKey = new Map();
+    quizzes.forEach((quiz, insertionIndex) => {
+      const cleanTitle = cleanLectureTitle(quiz.title);
+      const key = cleanTitle.normalize("NFKC").toLowerCase();
+      if (!groupsByKey.has(key)) {
+        groupsByKey.set(key, { key, title: cleanTitle, quizzes: [] });
+      }
+      groupsByKey.get(key).quizzes.push({ quiz, insertionIndex });
+    });
+
+    return [...groupsByKey.values()].map((group) => {
+      group.quizzes.sort((a, b) => {
+        const aTimestamp = getQuizTimestamp(a.quiz);
+        const bTimestamp = getQuizTimestamp(b.quiz);
+        if (aTimestamp !== null && bTimestamp !== null && aTimestamp !== bTimestamp) {
+          return aTimestamp - bTimestamp;
+        }
+        if (aTimestamp === null && bTimestamp !== null) return 1;
+        if (aTimestamp !== null && bTimestamp === null) return -1;
+        return a.insertionIndex - b.insertionIndex;
+      });
+      return { ...group, quizzes: group.quizzes.map((item) => item.quiz) };
+    });
   }
 
   function normalizeWrongBankItem(item) {
@@ -1040,21 +1084,33 @@
     }
     els.subjectEmptyState.classList.add("hidden");
 
-    for (const quiz of quizzes) {
+    const renderQuizRow = (quiz, { number = null, lectureTitle = null } = {}) => {
       const row = document.createElement("div");
-      row.className = "glass-card quiz-row";
+      row.className = `glass-card quiz-row${number === null ? "" : " quiz-sub-row"}`;
 
       const info = document.createElement("div");
       const qTitle = document.createElement("h4");
       qTitle.className = "quiz-row-title";
-      qTitle.textContent = quiz.title;
+      qTitle.textContent = number === null ? quiz.title : `Quiz ${number}`;
 
       const qMeta = document.createElement("div");
       qMeta.className = "quiz-row-meta";
-      const dateStr = new Date(quiz.createdAt || Date.now()).toLocaleDateString();
+      const timestamp = getQuizTimestamp(quiz);
+      const dateStr = new Date(timestamp ?? Date.now()).toLocaleDateString();
       qMeta.textContent = `${quiz.questions.length} questions • Added ${dateStr}`;
 
-      info.append(qTitle, qMeta);
+      if (number !== null) {
+        const numberBadge = document.createElement("span");
+        numberBadge.className = "quiz-number-badge";
+        numberBadge.textContent = String(number);
+        numberBadge.setAttribute("aria-label", `Quiz ${number}`);
+        info.append(numberBadge);
+      }
+      const quizInfo = document.createElement("div");
+      quizInfo.className = "quiz-row-info";
+      quizInfo.append(qTitle, qMeta);
+      info.className = "quiz-row-details";
+      info.append(quizInfo);
 
       const actions = document.createElement("div");
       actions.className = "quiz-row-actions";
@@ -1066,7 +1122,7 @@
       startBtn.addEventListener("click", () => {
         startQuizSession({
           subjectId: subj.id,
-          title: quiz.title,
+          title: number === null ? quiz.title : `${lectureTitle} — Quiz ${number}`,
           rawQuestions: quiz.questions,
           mode: "normal"
         });
@@ -1076,7 +1132,7 @@
       delBtn.type = "button";
       delBtn.className = "btn btn-danger-outline btn-sm";
       setupTwoTapDelete(delBtn, "Delete", "Confirm?", async () => {
-        subj.quizzes = subj.quizzes.filter((q) => q.id !== quiz.id);
+        subj.quizzes = subj.quizzes.filter((q) => q !== quiz);
         touchSubject(subj);
         await saveSubjects();
         renderSubject();
@@ -1085,7 +1141,67 @@
 
       actions.append(startBtn, delBtn);
       row.append(info, actions);
-      els.quizzesList.appendChild(row);
+      return row;
+    };
+
+    for (const group of getLectureGroups(quizzes)) {
+      if (group.quizzes.length === 1) {
+        els.quizzesList.appendChild(renderQuizRow(group.quizzes[0]));
+        continue;
+      }
+
+      const lectureKey = `${subj.id}:${group.key}`;
+      const expanded = expandedLectureKeys.has(lectureKey);
+      const groupCard = document.createElement("section");
+      groupCard.className = "lecture-group";
+
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "glass-card lecture-group-toggle";
+      toggle.setAttribute("aria-expanded", String(expanded));
+      toggle.setAttribute("aria-controls", `lecture-items-${generateId("group")}`);
+
+      const heading = document.createElement("span");
+      heading.className = "lecture-group-heading";
+      const title = document.createElement("span");
+      title.className = "lecture-group-title";
+      title.textContent = group.title;
+      const questionCount = group.quizzes.reduce((total, quiz) => total + quiz.questions.length, 0);
+      const summary = document.createElement("span");
+      summary.className = "lecture-group-meta";
+      summary.textContent = `${group.quizzes.length} quizzes · ${questionCount} questions`;
+      heading.append(title, summary);
+
+      const chevron = document.createElement("span");
+      chevron.className = "lecture-group-chevron";
+      chevron.setAttribute("aria-hidden", "true");
+      toggle.append(heading, chevron);
+
+      const content = document.createElement("div");
+      content.className = `lecture-group-content${expanded ? " is-expanded" : ""}`;
+      content.id = toggle.getAttribute("aria-controls");
+      content.setAttribute("aria-hidden", String(!expanded));
+      content.inert = !expanded;
+      const items = document.createElement("div");
+      items.className = "lecture-group-items";
+      group.quizzes.forEach((quiz, index) => {
+        items.appendChild(renderQuizRow(quiz, { number: index + 1, lectureTitle: group.title }));
+      });
+      content.appendChild(items);
+
+      toggle.addEventListener("click", () => {
+        const isExpanded = expandedLectureKeys.has(lectureKey);
+        if (isExpanded) expandedLectureKeys.delete(lectureKey);
+        else expandedLectureKeys.add(lectureKey);
+        const nextExpanded = !isExpanded;
+        toggle.setAttribute("aria-expanded", String(nextExpanded));
+        content.classList.toggle("is-expanded", nextExpanded);
+        content.setAttribute("aria-hidden", String(!nextExpanded));
+        content.inert = !nextExpanded;
+      });
+
+      groupCard.append(toggle, content);
+      els.quizzesList.appendChild(groupCard);
     }
   }
 
