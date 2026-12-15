@@ -1009,6 +1009,43 @@
     return [...found.values()];
   }
 
+  function getTopicHeatmapStyles(accuracyPct) {
+    const rawPct = Number(accuracyPct);
+    const pct = Math.min(100, Math.max(0, Number.isFinite(rawPct) ? rawPct : 0));
+    const anchors = [
+      { pct: 0, hue: 356 },
+      { pct: 50, hue: 34 },
+      { pct: 70, hue: 95 },
+      { pct: 100, hue: 148 }
+    ];
+    let hue = anchors[anchors.length - 1].hue;
+
+    for (let index = 0; index < anchors.length - 1; index++) {
+      const start = anchors[index];
+      const end = anchors[index + 1];
+      if (pct > end.pct) continue;
+      const progress = (pct - start.pct) / (end.pct - start.pct);
+      const easedProgress = progress * progress * (3 - 2 * progress);
+      const startHue = index === 0 && start.hue === 356 ? 356 : start.hue;
+      const endHue = index === 0 ? end.hue + 360 : end.hue;
+      hue = startHue + (endHue - startHue) * easedProgress;
+      if (hue >= 360) hue -= 360;
+      break;
+    }
+
+    const saturation = 58 + (pct / 100) * 10;
+    const hueValue = Number(hue.toFixed(2));
+    const saturationValue = Number(saturation.toFixed(2));
+    return {
+      "--topic-hue": `${hueValue}`,
+      "--topic-saturation": `${saturationValue}%`,
+      "--topic-bg": `linear-gradient(135deg, hsl(${hueValue}, ${saturationValue}%, 12.5%) 0%, hsl(${hueValue}, ${saturationValue}%, 8.5%) 100%)`,
+      "--topic-border": `hsla(${hueValue}, ${saturationValue}%, 36%, 0.42)`,
+      "--topic-accent": `hsl(${hueValue}, ${saturationValue}%, 42%)`,
+      "--topic-text": `hsl(${hueValue}, 68%, 68%)`
+    };
+  }
+
   function renderTopicAccuracy(subject) {
     const topics = Object.entries(subject.topicStats || {})
       .map(([topic, stats]) => ({
@@ -1024,14 +1061,23 @@
     els.topicAccuracySection.classList.toggle("hidden", topics.length === 0);
     for (const item of topics) {
       const row = document.createElement("div");
-      row.className = "topic-accuracy-row";
+      row.className = "topic-accuracy-row topic-card";
+      Object.entries(getTopicHeatmapStyles(item.accuracy * 100)).forEach(([property, value]) => {
+        row.style.setProperty(property, value);
+      });
       const info = document.createElement("div");
       const name = document.createElement("h4");
       name.className = "topic-accuracy-name";
       name.textContent = item.topic;
       const meta = document.createElement("div");
       meta.className = "topic-accuracy-meta";
-      meta.textContent = `${Math.round(item.accuracy * 100)}% accuracy • ${item.seen} answered`;
+      const accuracy = document.createElement("span");
+      accuracy.className = "topic-accuracy-value";
+      accuracy.textContent = `${Math.round(item.accuracy * 100)}% accuracy`;
+      const answered = document.createElement("span");
+      answered.className = "topic-accuracy-answered";
+      answered.textContent = `${item.seen} answered`;
+      meta.append(accuracy, document.createTextNode(" • "), answered);
       info.append(name, meta);
 
       const questions = getTopicQuestions(subject, item.topic);

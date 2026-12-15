@@ -789,3 +789,23 @@ h1, h2, h3, .question-text, #question-text {
 @media (prefers-reduced-motion: reduce) {
   .lecture-group-toggle, .lecture-group-chevron, .lecture-group-content { transition: none; }
 }
+
+/* Deep accuracy heatmap for topic cards */
+.topic-card {
+  border: 1px solid var(--topic-border);
+  border-left: 3px solid var(--topic-accent);
+  border-radius: 12px;
+  background: var(--topic-bg);
+}
+.topic-card .topic-accuracy-name { color: #FFFFFF; }
+.topic-card .topic-accuracy-meta { color: #9CA3AF; }
+.topic-card .topic-accuracy-value { color: var(--topic-text); font-weight: 650; }
+.topic-card .btn-ghost {
+  border-color: hsla(var(--topic-hue), var(--topic-saturation), 45%, 0.35);
+  background: rgba(255, 255, 255, 0.05);
+  color: #FFFFFF;
+}
+.topic-card .btn-ghost:hover:not(:disabled) {
+  border-color: hsla(var(--topic-hue), var(--topic-saturation), 45%, 0.55);
+  background: rgba(255, 255, 255, 0.09);
+}
