@@ -171,11 +171,19 @@
     return String(title || "Untitled Quiz").trim().replace(/\s+/g, " ");
   }
 
+  function normalizeLectureTitle(title) {
+    return cleanLectureTitle(title).normalize("NFKC").toLowerCase();
+  }
+
+  function normalizeQuestionText(question) {
+    return String(question ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+  }
+
   function getLectureGroups(quizzes) {
     const groupsByKey = new Map();
     quizzes.forEach((quiz, insertionIndex) => {
       const cleanTitle = cleanLectureTitle(quiz.title);
-      const key = cleanTitle.normalize("NFKC").toLowerCase();
+      const key = normalizeLectureTitle(cleanTitle);
       if (!groupsByKey.has(key)) {
         groupsByKey.set(key, { key, title: cleanTitle, quizzes: [] });
       }
@@ -197,6 +205,98 @@
     });
   }
 
+  function normalizeLectureMissedQuestion(item) {
+    if (!item || typeof item !== "object") return null;
+    const q = typeof item.q === "string" ? item.q.trim() : String(item.q ?? "").trim();
+    if (!normalizeQuestionText(q)) return null;
+    return {
+      q,
+      o: Array.isArray(item.o) ? item.o : [],
+      t: getQuestionTopic(item.t),
+      ...(typeof item.e === "string" ? { e: item.e } : {})
+    };
+  }
+
+  function appendUniqueLectureMissedQuestion(items, item) {
+    const normalized = normalizeLectureMissedQuestion(item);
+    if (!normalized) return;
+    const questionKey = normalizeQuestionText(normalized.q);
+    if (!items.some((existing) => normalizeQuestionText(existing.q) === questionKey)) {
+      items.push(normalized);
+    }
+  }
+
+  function normalizeLectureMissedMap(source) {
+    const normalized = {};
+    for (const [rawKey, rawItems] of Object.entries(source || {})) {
+      const key = normalizeLectureTitle(rawKey);
+      if (!Array.isArray(normalized[key])) normalized[key] = [];
+      for (const item of Array.isArray(rawItems) ? rawItems : []) {
+        appendUniqueLectureMissedQuestion(normalized[key], item);
+      }
+    }
+    return normalized;
+  }
+
+  function mergeLectureMissedMaps(first = {}, second = {}) {
+    const merged = normalizeLectureMissedMap(first);
+    for (const [rawKey, rawItems] of Object.entries(second || {})) {
+      const key = normalizeLectureTitle(rawKey);
+      if (!Array.isArray(merged[key])) merged[key] = [];
+      for (const item of Array.isArray(rawItems) ? rawItems : []) {
+        appendUniqueLectureMissedQuestion(merged[key], item);
+      }
+    }
+    return merged;
+  }
+
+  function backfillLectureMissedMap(quizzes, wrongBank) {
+    const lectureMissed = {};
+    for (const group of getLectureGroups(quizzes)) {
+      const lectureQuestions = new Set(group.quizzes.flatMap((quiz) =>
+        (quiz.questions || []).map((question) => normalizeQuestionText(question?.q)).filter(Boolean)
+      ));
+      const matched = (wrongBank || []).filter((item) => {
+        const explicitLecture = item?.lectureTitle || item?.lecture || item?.lectureKey ||
+          item?.quizTitle || item?.sourceTitle || item?.title;
+        return (explicitLecture && normalizeLectureTitle(explicitLecture) === group.key) ||
+          lectureQuestions.has(normalizeQuestionText(item?.q));
+      });
+      const items = [];
+      matched.forEach((item) => appendUniqueLectureMissedQuestion(items, item));
+      if (items.length) lectureMissed[group.key] = items;
+    }
+    return lectureMissed;
+  }
+
+  function getLectureMissedCount(subject, lectureKey) {
+    const items = subject?.lectureMissed?.[lectureKey];
+    return Array.isArray(items) ? items.length : 0;
+  }
+
+  function addLectureMissedQuestion(subject, lectureKey, question) {
+    if (!lectureKey) return;
+    if (!subject.lectureMissed || typeof subject.lectureMissed !== "object" || Array.isArray(subject.lectureMissed)) {
+      subject.lectureMissed = {};
+    }
+    const key = normalizeLectureTitle(lectureKey);
+    if (!Array.isArray(subject.lectureMissed[key])) subject.lectureMissed[key] = [];
+    appendUniqueLectureMissedQuestion(subject.lectureMissed[key], {
+      q: question.q,
+      o: question.originalO,
+      t: question.t,
+      ...(typeof question.e === "string" ? { e: question.e } : {})
+    });
+  }
+
+  function removeLectureMissedQuestion(subject, lectureKey, question) {
+    const key = normalizeLectureTitle(lectureKey);
+    if (!Array.isArray(subject.lectureMissed?.[key])) return;
+    const questionKey = normalizeQuestionText(question.q);
+    subject.lectureMissed[key] = subject.lectureMissed[key]
+      .filter((item) => normalizeQuestionText(item.q) !== questionKey);
+  }
+
   function normalizeWrongBankItem(item) {
     const question = item && typeof item === "object" ? item : {};
     const streak = Number(question.streak);
@@ -216,21 +316,28 @@
   function normalizeSubject(subject) {
     subject = subject && typeof subject === "object" ? subject : {};
     const createdAt = getSafeTimestamp(subject.createdAt);
+    const quizzes = (Array.isArray(subject.quizzes) ? subject.quizzes : []).map((rawQuiz) => {
+      const quiz = rawQuiz && typeof rawQuiz === "object" ? rawQuiz : {};
+      const quizCreatedAt = getSafeTimestamp(quiz.createdAt);
+      return {
+        ...quiz,
+        createdAt: quizCreatedAt,
+        updatedAt: getSafeTimestamp(quiz.updatedAt, quizCreatedAt),
+        questions: Array.isArray(quiz.questions) ? quiz.questions : []
+      };
+    });
+    const wrongBank = Array.isArray(subject.wrongBank) ? subject.wrongBank.map(normalizeWrongBankItem) : [];
+    const hasLectureMissedMap = subject.lectureMissed && typeof subject.lectureMissed === "object" &&
+      !Array.isArray(subject.lectureMissed);
     return {
       ...subject,
       createdAt,
       updatedAt: getSafeTimestamp(subject.updatedAt, createdAt),
-      quizzes: (Array.isArray(subject.quizzes) ? subject.quizzes : []).map((rawQuiz) => {
-        const quiz = rawQuiz && typeof rawQuiz === "object" ? rawQuiz : {};
-        const quizCreatedAt = getSafeTimestamp(quiz.createdAt);
-        return {
-          ...quiz,
-          createdAt: quizCreatedAt,
-          updatedAt: getSafeTimestamp(quiz.updatedAt, quizCreatedAt),
-          questions: Array.isArray(quiz.questions) ? quiz.questions : []
-        };
-      }),
-      wrongBank: Array.isArray(subject.wrongBank) ? subject.wrongBank.map(normalizeWrongBankItem) : [],
+      quizzes,
+      wrongBank,
+      lectureMissed: hasLectureMissedMap
+        ? normalizeLectureMissedMap(subject.lectureMissed)
+        : backfillLectureMissedMap(quizzes, wrongBank),
       topicStats: subject.topicStats && typeof subject.topicStats === "object" && !Array.isArray(subject.topicStats)
         ? subject.topicStats
         : {}
@@ -353,7 +460,11 @@
       STORAGE_KEYS.GIST_ID,
       STORAGE_KEYS.GITHUB_TOKEN
     ]);
-    state.subjects = Array.isArray(data.subjects) ? data.subjects.map(normalizeSubject) : [];
+    const storedSubjects = Array.isArray(data.subjects) ? data.subjects : [];
+    const needsLectureMissedBackfill = storedSubjects.some((subject) =>
+      !subject?.lectureMissed || typeof subject.lectureMissed !== "object" || Array.isArray(subject.lectureMissed)
+    );
+    state.subjects = storedSubjects.map(normalizeSubject);
     state.pendingQuiz = data.pendingQuiz || null;
     state.autoBackupEnabled = data[STORAGE_KEYS.AUTO_BACKUP] !== false;
     state.gistId = typeof data[STORAGE_KEYS.GIST_ID] === "string" ? data[STORAGE_KEYS.GIST_ID] : "";
@@ -370,6 +481,11 @@
       : null;
     if (activeSession && !state.session) {
       storageRemove(STORAGE_KEYS.ACTIVE_SESSION).catch(() => {});
+    }
+    if (needsLectureMissedBackfill) {
+      await storageSet({ [STORAGE_KEYS.SUBJECTS]: state.subjects }).catch((error) => {
+        console.error("Unable to save per-lecture missed-question migration:", error);
+      });
     }
   }
 
@@ -452,6 +568,7 @@
       updatedAt: Math.max(getSafeTimestamp(local.updatedAt), getSafeTimestamp(remote.updatedAt)),
       quizzes,
       wrongBank,
+      lectureMissed: latest.lectureMissed,
       topicStats: mergeTopicStats(local.topicStats, remote.topicStats)
     });
   }
@@ -1024,6 +1141,7 @@
   }
 
   function renderTopicAccuracy(subject) {
+    const lectureGroups = getLectureGroups(subject.quizzes || []);
     const topics = Object.entries(subject.topicStats || {})
       .map(([topic, stats]) => ({
         topic,
@@ -1058,6 +1176,12 @@
       info.append(name, meta);
 
       const questions = getTopicQuestions(subject, item.topic);
+      const lectureMatches = lectureGroups.filter((group) => questions.length > 0 && questions.every((question) =>
+        group.quizzes.some((quiz) => (quiz.questions || []).some((candidate) =>
+          normalizeQuestionText(candidate?.q) === normalizeQuestionText(question.q)
+        ))
+      ));
+      const lectureContext = lectureMatches.length === 1 ? lectureMatches[0] : null;
       const drillBtn = document.createElement("button");
       drillBtn.type = "button";
       drillBtn.className = "btn btn-ghost btn-sm";
@@ -1069,7 +1193,11 @@
           subjectId: subject.id,
           title: `${item.topic} — Topic Drill`,
           rawQuestions: questions,
-          mode: "practice"
+          mode: "practice",
+          ...(lectureContext ? {
+            lectureKey: lectureContext.key,
+            lectureTitle: lectureContext.title
+          } : {})
         });
       });
       row.append(info, drillBtn);
@@ -1107,7 +1235,7 @@
     }
     els.subjectEmptyState.classList.add("hidden");
 
-    const renderQuizRow = (quiz, { number = null, lectureTitle = null } = {}) => {
+    const renderQuizRow = (quiz, { number = null, lectureTitle = null, lectureKey = null, missedCount = 0 } = {}) => {
       const row = document.createElement("div");
       row.className = `glass-card quiz-row${number === null ? "" : " quiz-sub-row"}`;
 
@@ -1121,6 +1249,13 @@
       const timestamp = getQuizTimestamp(quiz);
       const dateStr = new Date(timestamp ?? Date.now()).toLocaleDateString();
       qMeta.textContent = `${quiz.questions.length} questions • Added ${dateStr}`;
+      if (number === null && missedCount > 0) {
+        qMeta.append(document.createTextNode(" · "));
+        const missedMeta = document.createElement("span");
+        missedMeta.className = "quiz-missed-inline";
+        missedMeta.textContent = `${missedCount} missed`;
+        qMeta.appendChild(missedMeta);
+      }
 
       if (number !== null) {
         const numberBadge = document.createElement("span");
@@ -1147,9 +1282,20 @@
           subjectId: subj.id,
           title: number === null ? quiz.title : `${lectureTitle} — Quiz ${number}`,
           rawQuestions: quiz.questions,
-          mode: "normal"
+          mode: "normal",
+          lectureKey,
+          lectureTitle
         });
       });
+
+      let missedBtn = null;
+      if (number === null && missedCount > 0) {
+        missedBtn = document.createElement("button");
+        missedBtn.type = "button";
+        missedBtn.className = "btn btn-ghost btn-sm quiz-missed-btn";
+        missedBtn.textContent = `Missed (${missedCount})`;
+        missedBtn.addEventListener("click", () => startLectureMissedDrill(subj.id, lectureKey, lectureTitle));
+      }
 
       const delBtn = document.createElement("button");
       delBtn.type = "button";
@@ -1162,14 +1308,62 @@
         showToast(`Deleted "${quiz.title}".`);
       });
 
-      actions.append(startBtn, delBtn);
+      actions.append(startBtn);
+      if (missedBtn) actions.appendChild(missedBtn);
+      actions.appendChild(delBtn);
       row.append(info, actions);
       return row;
     };
 
+    const renderLectureMissedActions = (lectureKey, lectureTitle) => {
+      const missedCount = getLectureMissedCount(subj, lectureKey);
+      if (!missedCount) return null;
+
+      const actionBar = document.createElement("div");
+      actionBar.className = "lecture-missed-actions";
+      const label = document.createElement("div");
+      label.className = "lecture-missed-label";
+      label.textContent = `${lectureTitle} Missed Questions (${missedCount})`;
+
+      const buttons = document.createElement("div");
+      buttons.className = "lecture-missed-buttons";
+      const practiceBtn = document.createElement("button");
+      practiceBtn.type = "button";
+      practiceBtn.className = "btn btn-primary btn-sm";
+      practiceBtn.textContent = `Practice Missed (${missedCount})`;
+      practiceBtn.addEventListener("click", () => startLectureMissedDrill(subj.id, lectureKey, lectureTitle));
+
+      const clearBtn = document.createElement("button");
+      clearBtn.type = "button";
+      clearBtn.className = "btn btn-ghost btn-sm lecture-missed-clear";
+      clearBtn.textContent = "Clear";
+      clearBtn.addEventListener("click", async () => {
+        const previousMissed = subj.lectureMissed[lectureKey];
+        subj.lectureMissed[lectureKey] = [];
+        touchSubject(subj);
+        try {
+          await saveSubjects();
+          renderSubject();
+          showToast(`Cleared missed questions for ${lectureTitle}.`);
+        } catch (error) {
+          subj.lectureMissed[lectureKey] = previousMissed;
+          showToast(`Unable to clear lecture missed questions: ${error.message}`);
+        }
+      });
+
+      buttons.append(practiceBtn, clearBtn);
+      actionBar.append(label, buttons);
+      return actionBar;
+    };
+
     for (const group of getLectureGroups(quizzes)) {
       if (group.quizzes.length === 1) {
-        els.quizzesList.appendChild(renderQuizRow(group.quizzes[0]));
+        const missedCount = getLectureMissedCount(subj, group.key);
+        els.quizzesList.appendChild(renderQuizRow(group.quizzes[0], {
+          lectureTitle: group.title,
+          lectureKey: group.key,
+          missedCount
+        }));
         continue;
       }
 
@@ -1192,7 +1386,14 @@
       const questionCount = group.quizzes.reduce((total, quiz) => total + quiz.questions.length, 0);
       const summary = document.createElement("span");
       summary.className = "lecture-group-meta";
-      summary.textContent = `${group.quizzes.length} quizzes · ${questionCount} questions`;
+      const missedCount = getLectureMissedCount(subj, group.key);
+      summary.append(document.createTextNode(`${group.quizzes.length} quizzes · ${questionCount} questions`));
+      if (missedCount > 0) {
+        const missedBadge = document.createElement("span");
+        missedBadge.className = "lecture-group-missed-badge";
+        missedBadge.textContent = `${missedCount} missed`;
+        summary.append(document.createTextNode(" · "), missedBadge);
+      }
       heading.append(title, summary);
 
       const chevron = document.createElement("span");
@@ -1207,8 +1408,14 @@
       content.inert = !expanded;
       const items = document.createElement("div");
       items.className = "lecture-group-items";
+      const missedActions = renderLectureMissedActions(group.key, group.title);
+      if (missedActions) items.appendChild(missedActions);
       group.quizzes.forEach((quiz, index) => {
-        items.appendChild(renderQuizRow(quiz, { number: index + 1, lectureTitle: group.title }));
+        items.appendChild(renderQuizRow(quiz, {
+          number: index + 1,
+          lectureTitle: group.title,
+          lectureKey: group.key
+        }));
       });
       content.appendChild(items);
 
@@ -1229,7 +1436,25 @@
   }
 
   // Quiz Player
-  function startQuizSession({ subjectId, title, rawQuestions, mode }) {
+  function startLectureMissedDrill(subjectId, lectureKey, lectureTitle) {
+    const subject = state.subjects.find((item) => item.id === subjectId);
+    const key = normalizeLectureTitle(lectureKey);
+    const questions = subject?.lectureMissed?.[key] || [];
+    if (!questions.length) {
+      showToast(`No missed questions remain for ${lectureTitle}.`);
+      return;
+    }
+    startQuizSession({
+      subjectId,
+      title: `${lectureTitle} — Missed Questions`,
+      rawQuestions: questions,
+      mode: "lecture-missed",
+      lectureKey: key,
+      lectureTitle
+    });
+  }
+
+  function startQuizSession({ subjectId, title, rawQuestions, mode, lectureKey = null, lectureTitle = null }) {
     const now = Date.now();
     const preparedQuestions = mode === "retry"
       ? rawQuestions.map(normalizeWrongBankItem).filter((item) => item.o.length >= 2)
@@ -1266,7 +1491,9 @@
     state.session = {
       subjectId,
       title,
-      mode, // "normal" | "retry" | "practice"
+      mode, // "normal" | "retry" | "practice" | "lecture-missed"
+      ...(lectureKey ? { lectureKey: normalizeLectureTitle(lectureKey) } : {}),
+      ...(lectureTitle ? { lectureTitle } : {}),
       questions: shuffledQuestions,
       currentIndex: 0
     };
@@ -1396,6 +1623,18 @@
 
     const now = Date.now();
     touchSubject(subject, now);
+    if (session.mode === "lecture-missed") {
+      if (question.isCorrect) {
+        removeLectureMissedQuestion(subject, session.lectureKey, question);
+      }
+      return;
+    }
+
+    if (!question.isCorrect && session.lectureKey &&
+      (session.mode === "normal" || session.mode === "practice")) {
+      addLectureMissedQuestion(subject, session.lectureKey, question);
+    }
+
     const questionId = getWrongBankQuestionId({ q: question.q, o: question.originalO });
     let wrongBankUpdated = false;
     if (session.mode === "normal" && !question.isCorrect) {
@@ -1458,6 +1697,8 @@
     const subject = state.subjects.find((item) => item.id === session.subjectId);
     const bankNote = session.mode === "practice"
       ? "Practice complete. Wrong-Answer Bank unchanged."
+      : session.mode === "lecture-missed"
+        ? `Lecture missed drill complete. ${getLectureMissedCount(subject, session.lectureKey)} questions remain for ${session.lectureTitle || "this lecture"}.`
       : session.mode === "retry"
         ? `Spaced review updated. ${subject?.wrongBank?.length || 0} items remain in the Wrong-Answer Bank.`
         : wrongQuestions.length > 0
@@ -1471,7 +1712,7 @@
     } catch (error) {
       showToast(`Quiz finished, but its saved session could not be cleared: ${error.message}`);
     }
-    triggerAutoBackup();
+    if (session.mode !== "lecture-missed") triggerAutoBackup();
 
     renderResults({
       session,
@@ -1489,7 +1730,11 @@
 
     const pct = total > 0 ? Math.round((correctCount / total) * 100) : 0;
     els.resultsModeLabel.textContent =
-      session.mode === "retry" ? "Wrong-Bank Retry Complete" : "Quiz Complete";
+      session.mode === "retry"
+        ? "Wrong-Bank Retry Complete"
+        : session.mode === "lecture-missed"
+          ? "Lecture Missed Drill Complete"
+          : "Quiz Complete";
     els.resultsPercentage.textContent = `${pct}%`;
     els.resultsPercentage.style.setProperty("--pct", pct);
     els.resultsCorrectCount.textContent = String(correctCount);
@@ -1498,7 +1743,10 @@
     els.resultsBankNote.textContent = bankNote;
 
     const retryQuestions = missedQuestions.filter((question) => question.selectedAnswer !== null && !question.isCorrect);
-    els.resultsRetryWrongBtn.classList.toggle("hidden", retryQuestions.length === 0);
+    els.resultsRetryWrongBtn.classList.toggle(
+      "hidden",
+      session.mode === "lecture-missed" || retryQuestions.length === 0
+    );
     els.resultsRetryWrongBtn.onclick = () => {
       startQuizSession({
         subjectId: session.subjectId,
@@ -1512,6 +1760,25 @@
         mode: "practice"
       });
     };
+
+    const resultsActions = els.resultsRetryWrongBtn.parentElement;
+    resultsActions.querySelector(".results-lecture-missed-btn")?.remove();
+    if (session.lectureKey) {
+      const missedCount = getLectureMissedCount(
+        state.subjects.find((subject) => subject.id === session.subjectId),
+        session.lectureKey
+      );
+      if (missedCount > 0) {
+        const practiceLectureBtn = document.createElement("button");
+        practiceLectureBtn.type = "button";
+        practiceLectureBtn.className = "btn btn-primary btn-sm results-lecture-missed-btn";
+        practiceLectureBtn.textContent = `Practice ${session.lectureTitle || "Lecture"} Missed (${missedCount})`;
+        practiceLectureBtn.addEventListener("click", () => {
+          startLectureMissedDrill(session.subjectId, session.lectureKey, session.lectureTitle || "Lecture");
+        });
+        els.resultsRetryWrongBtn.after(practiceLectureBtn);
+      }
+    }
 
     els.missedList.innerHTML = "";
     if (missedQuestions.length === 0) {
@@ -1748,6 +2015,7 @@ ${JSON.stringify(selected, null, 2)}`;
         updatedAt: timestamp,
         quizzes: [],
         wrongBank: [],
+        lectureMissed: {},
         topicStats: {}
       };
       state.subjects.push(newSubj);
@@ -1800,6 +2068,7 @@ ${JSON.stringify(selected, null, 2)}`;
           updatedAt: timestamp,
           quizzes: [],
           wrongBank: [],
+          lectureMissed: {},
           topicStats: {}
         };
         state.subjects.push(targetSubject);
@@ -1849,7 +2118,9 @@ ${JSON.stringify(selected, null, 2)}`;
         subjectId: targetSubject.id,
         title: newQuiz.title,
         rawQuestions: newQuiz.questions,
-        mode: "normal"
+        mode: "normal",
+        lectureKey: normalizeLectureTitle(newQuiz.title),
+        lectureTitle: cleanLectureTitle(newQuiz.title)
       });
     });
 
@@ -2038,6 +2309,7 @@ ${JSON.stringify(selected, null, 2)}`;
                 updatedAt: getSafeTimestamp(item.updatedAt, createdAt)
               });
             }),
+            lectureMissed: s.lectureMissed,
             topicStats: s.topicStats || {}
           }));
         } else {
@@ -2073,6 +2345,14 @@ ${JSON.stringify(selected, null, 2)}`;
                   targetUpdated = true;
                 }
               }
+              if (incoming.lectureMissed && typeof incoming.lectureMissed === "object" &&
+                !Array.isArray(incoming.lectureMissed)) {
+                const mergedLectureMissed = mergeLectureMissedMaps(target.lectureMissed, incoming.lectureMissed);
+                if (stableStringify(mergedLectureMissed) !== stableStringify(target.lectureMissed || {})) {
+                  target.lectureMissed = mergedLectureMissed;
+                  targetUpdated = true;
+                }
+              }
               if (!target.topicStats || typeof target.topicStats !== "object") target.topicStats = {};
               for (const [topic, stats] of Object.entries(incoming.topicStats || {})) {
                 if (!target.topicStats[topic]) {
@@ -2099,6 +2379,7 @@ ${JSON.stringify(selected, null, 2)}`;
                     updatedAt: getSafeTimestamp(item.updatedAt, createdAt)
                   });
                 }),
+                lectureMissed: incoming.lectureMissed,
                 topicStats: incoming.topicStats || {}
               });
             }
