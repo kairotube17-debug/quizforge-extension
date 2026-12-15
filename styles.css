@@ -140,6 +140,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .page-subtitle { margin: 7px 0 0; color: var(--text-muted); font-size: 14px; }
 .sub-heading { margin: 28px 0 12px; color: var(--text-secondary); font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
 .muted-text { margin: 5px 0 0; color: var(--text-muted); font-size: 13px; }
+.mobile-home-brand { display: none; }
 
 /* Actions */
 .btn {
@@ -433,6 +434,40 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .icon-btn { padding-inline: 6px; }
   .player-top-bar > .btn { padding-inline: 7px; }
   .player-quiz-title { font-size: 13px; }
+}
+
+@media (max-width: 768px) {
+  header, .topbar, .top-bar, .navbar { display: none !important; }
+  .app-container { padding-top: 0; }
+  #view-home { padding-top: calc(env(safe-area-inset-top, 16px) + 18px); }
+  #view-subject, #view-player, #view-results {
+    padding-top: calc(env(safe-area-inset-top, 16px) + 14px);
+  }
+  .mobile-home-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 15px;
+  }
+  .mobile-home-brand-logo {
+    display: inline-flex;
+    width: 36px;
+    height: 36px;
+    flex: 0 0 36px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 11px;
+    background: #0099FF;
+    color: #FFFFFF;
+    font-size: 18px;
+    font-weight: 750;
+  }
+  .mobile-home-brand-title {
+    color: #FFFFFF;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.035em;
+  }
 }
 
 /* ===== Redesign layer: "H&E slide" ===== */

@@ -999,6 +999,7 @@
     Object.entries(views).forEach(([key, el]) => {
       el.classList.toggle("hidden", key !== viewName);
     });
+    if (window.matchMedia("(max-width: 768px)").matches) window.scrollTo(0, 0);
 
     const subject = getCurrentSubject();
     if (viewName === "home" || !subject) {
