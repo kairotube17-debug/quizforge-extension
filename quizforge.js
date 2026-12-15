@@ -1,6 +1,6 @@
 /**
  * QuizForge Full-Page Web App Logic
- * Uses chrome.storage.local for subjects, quizzes, wrongBank, theme, and pendingQuiz.
+ * Uses chrome.storage.local for subjects, quizzes, wrongBank, and pendingQuiz.
  */
 
 (() => {
@@ -8,7 +8,6 @@
   const parseQuizJson = globalThis.QuizForgeParser.parseQuizJson;
   const STORAGE_KEYS = {
     SUBJECTS: "subjects",
-    THEME: "theme",
     PENDING_QUIZ: "pendingQuiz",
       ACTIVE_SESSION: "activeSession",
       AUTO_BACKUP: "autoBackupEnabled",
@@ -19,7 +18,6 @@
   // App State
   let state = {
     subjects: [],
-    theme: "dark",
     currentSubjectId: null,
     pendingQuiz: null,
     autoBackupEnabled: true,
@@ -49,9 +47,6 @@
   const els = {
     breadcrumbSep: document.getElementById("breadcrumb-sep"),
     breadcrumbSubject: document.getElementById("breadcrumb-subject"),
-    themeToggleBtn: document.getElementById("theme-toggle-btn"),
-    themeIcon: document.getElementById("theme-icon"),
-    themeLabel: document.getElementById("theme-label"),
     toastBanner: document.getElementById("toast-banner"),
     cloudSyncStatus: document.getElementById("cloud-sync-status"),
 
@@ -352,7 +347,6 @@
   async function loadStorage() {
     const data = await storageGet([
       STORAGE_KEYS.SUBJECTS,
-      STORAGE_KEYS.THEME,
       STORAGE_KEYS.PENDING_QUIZ,
       STORAGE_KEYS.ACTIVE_SESSION,
       STORAGE_KEYS.AUTO_BACKUP,
@@ -360,7 +354,6 @@
       STORAGE_KEYS.GITHUB_TOKEN
     ]);
     state.subjects = Array.isArray(data.subjects) ? data.subjects.map(normalizeSubject) : [];
-    state.theme = data.theme === "light" ? "light" : "dark";
     state.pendingQuiz = data.pendingQuiz || null;
     state.autoBackupEnabled = data[STORAGE_KEYS.AUTO_BACKUP] !== false;
     state.gistId = typeof data[STORAGE_KEYS.GIST_ID] === "string" ? data[STORAGE_KEYS.GIST_ID] : "";
@@ -685,22 +678,6 @@
     explanation.className = `question-explanation${className ? ` ${className}` : ""}`;
     explanation.textContent = text.trim();
     return explanation;
-  }
-
-  function applyTheme(theme) {
-    state.theme = theme;
-    document.documentElement.setAttribute("data-theme", theme);
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#1B1D22" : "#F7F1EF");
-    if (theme === "dark") {
-      els.themeIcon.textContent = "Sun";
-      els.themeLabel.textContent = "Light";
-    } else {
-      els.themeIcon.textContent = "Moon";
-      els.themeLabel.textContent = "Dark";
-    }
-    storageSet({ [STORAGE_KEYS.THEME]: theme }).catch((error) => {
-      console.error("Unable to save QuizForge theme:", error);
-    });
   }
 
   // View Navigation
@@ -1736,10 +1713,6 @@ ${JSON.stringify(selected, null, 2)}`;
     }
     document.addEventListener("keydown", handlePlayerKeydown);
 
-    els.themeToggleBtn.addEventListener("click", () => {
-      applyTheme(state.theme === "dark" ? "light" : "dark");
-    });
-
     // Close modal buttons
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -2178,7 +2151,6 @@ ${JSON.stringify(selected, null, 2)}`;
     els.gistIdInput.value = state.gistId;
     els.githubTokenInput.value = state.githubToken;
     setCloudSyncStatus(state.gistId && state.githubToken ? "Syncing..." : "Local Only");
-    applyTheme(state.theme);
     bindEvents();
     renderHome();
     setInterval(refreshDueCounts, 60_000);
