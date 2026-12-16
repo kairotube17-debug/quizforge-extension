@@ -1,12 +1,10 @@
 (() => {
-  // Parses question objects one by one, so one damaged item never rejects the whole quiz.
-  const OBJECT_START = /\{\s*"(?:q|o|t|e)"\s*:/g;
+  // Per-object recovery keeps one damaged item from rejecting the whole quiz.
 
-  // Fixes what page rendering or the model commonly breaks: lost or invalid escapes,
-  // inner quotes, raw line breaks inside strings, and trailing commas.
   function repairJson(text) {
     let out = "";
     let inString = false;
+    let escaped = false;
     const nextSignificant = (from) => {
       let i = from;
       while (i < text.length && /\s/.test(text[i])) i++;
@@ -16,52 +14,121 @@
     for (let i = 0; i < text.length; i++) {
       const c = text[i];
       if (!inString) {
-        if (c === '"') inString = true;
+        if (c === '"') { inString = true; escaped = false; }
         if (c === "," && /[\]}]/.test(nextSignificant(i + 1) || "")) continue;
+        if (c === "\r" || c === "\n") continue;
         out += c;
+        continue;
+      }
+      if (escaped) {
+        out += c;
+        escaped = false;
       } else if (c === "\\") {
         const next = text[i + 1] || "";
         if (next && '"\\/bfnrtu'.includes(next)) {
-          out += c + next;
-          i++;
+          out += c;
+          escaped = true;
         } else {
           out += "\\\\";
         }
       } else if (c === '"') {
         const next = nextSignificant(i + 1);
-        if (next === undefined || ",:]}".includes(next)) {
+        if (next === undefined || ",:]}.".includes(next)) {
           inString = false;
           out += c;
         } else {
           out += '\\"';
         }
       } else {
-        out += c < " " ? " " : c;
+        out += c.charCodeAt(0) < 32 ? " " : c;
       }
     }
     return out;
   }
 
-  function parseObject(segment) {
-    const ends = [];
-    for (let i = segment.indexOf("}"); i !== -1 && ends.length < 20; i = segment.indexOf("}", i + 1)) {
-      ends.push(i + 1);
-    }
-    for (const transform of [(s) => s, repairJson]) {
-      for (const end of ends) {
-        try {
-          return { value: JSON.parse(transform(segment.slice(0, end))), end };
-        } catch {
-          // Try the next closing brace.
-        }
+  function parseBalancedObject(text, start) {
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let end = -1;
+    for (let i = start; i < text.length; i++) {
+      const c = text[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (c === "\\") escaped = true;
+        else if (c === '"') inString = false;
+        continue;
+      }
+      if (c === '"') inString = true;
+      else if (c === "{") depth++;
+      else if (c === "}") {
+        depth--;
+        if (depth === 0) { end = i + 1; break; }
       }
     }
-    return null;
+    if (end < 0) end = text.length;
+    const segment = text.slice(start, end);
+    for (const transform of [(s) => s, repairJson]) {
+      try { return { value: JSON.parse(transform(segment)), end }; } catch { /* continue */ }
+    }
+    return { value: null, end };
+  }
+
+  function parseItemsFromQuestionText(q) {
+    const match = String(q).match(/Compare between the followings:\s*(.+?)\s+vs\s+(.+?)\s+regarding/i);
+    if (!match) return ["Item A", "Item B"];
+    return [match[1].trim(), match[2].replace(/\s+regarding.*$/i, "").trim()];
   }
 
   function normalizeItem(item) {
-    if (!item || typeof item.q !== "string" || !item.q.trim()) return { reason: 'missing "q"' };
-    if (item.q.trim().toLowerCase() === "question text") return { placeholder: true };
+    if (!item || typeof item !== "object") return { reason: "invalid object" };
+
+    const isEssay = item.type === "essay" || (Array.isArray(item.rows) && item.rows.length > 0 && !Array.isArray(item.o));
+    if (isEssay) {
+      const q = typeof item.q === "string" ? item.q.trim() : "";
+      const placeholder = /^(?:question text|Compare between the followings:\s*\[A\]\s+vs\s+\[B\])$/i.test(q);
+      if (!q || placeholder) return { reason: "placeholder or missing essay question", placeholder: /placeholder|Compare/i.test(q) };
+
+      let rows = Array.isArray(item.rows) ? item.rows : [];
+      rows = rows.map((row) => {
+        if (!row || typeof row !== "object") return null;
+        const criterion = typeof row.criterion === "string" ? row.criterion.trim() : "";
+        const a = typeof row.a === "string" ? row.a.trim() : "";
+        const b = typeof row.b === "string" ? row.b.trim() : "";
+        return criterion && (a || b) ? { criterion, a, b } : null;
+      }).filter(Boolean);
+
+      if (!rows.length && Array.isArray(item.criteria)) {
+        rows = item.criteria.filter((value) => typeof value === "string" && value.trim()).map((criterion) => ({ criterion: criterion.trim(), a: "", b: "" }));
+      }
+      if (!rows.length) return { reason: "essay missing valid rows" };
+
+      const items = Array.isArray(item.items)
+        ? item.items.filter((value) => typeof value === "string" && value.trim()).map((value) => value.trim())
+        : [];
+      if (items.length < 2) parseItemsFromQuestionText(q).forEach((value, index) => { items[index] = items[index] || value; });
+      if (items.length < 2) items.push("Item A", "Item B");
+
+      const criteria = Array.isArray(item.criteria)
+        ? item.criteria.filter((value) => typeof value === "string" && value.trim()).map((value) => value.trim())
+        : rows.map((row) => row.criterion);
+
+      const question = {
+        type: "essay", q,
+        items: items.slice(0, 2),
+        criteria,
+        rows
+      };
+      if (typeof item.part === "string" && item.part.trim()) question.part = item.part.trim();
+      if (typeof item.t === "string" && item.t.trim()) question.t = item.t.trim();
+      if (typeof item.e === "string" && item.e.trim()) question.e = item.e.trim();
+      if (typeof item.marks === "number" && Number.isFinite(item.marks)) question.marks = item.marks;
+      return { question };
+    }
+
+    if (typeof item.q !== "string" || !item.q.trim()) return { reason: 'missing "q"' };
+    const q = item.q.trim();
+    if (/^question text$/i.test(q)) return { placeholder: true };
     if (!Array.isArray(item.o)) return { reason: 'missing "o"' };
 
     const seen = new Set();
@@ -76,62 +143,56 @@
     }
     if (options.length < 2) return { reason: "fewer than 2 distinct options" };
 
-    return {
-      question: {
-        q: item.q.trim(),
-        o: options,
-        ...(typeof item.e === "string" && item.e.trim() ? { e: item.e.trim() } : {}),
-        ...(Object.prototype.hasOwnProperty.call(item, "t") ? { t: item.t } : {})
-      }
-    };
+    const normalized = options.map((value) => value.toLowerCase());
+    const type = item.type === "tf" || (options.length === 2 && normalized.includes("true") && normalized.includes("false")) ? "tf" : "mcq";
+    if (type === "tf") {
+      const correct = options[0].toLowerCase() === "false" ? "False" : "True";
+      options.splice(0, options.length, "True", "False");
+      options[0] = correct === "True" ? "True" : "False";
+    }
+
+    const question = { type, q, o: options };
+    if (typeof item.e === "string" && item.e.trim()) question.e = item.e.trim();
+    if (typeof item.t === "string" && item.t.trim()) question.t = item.t.trim();
+    if (typeof item.part === "string" && item.part.trim()) question.part = item.part.trim();
+    if (typeof item.marks === "number" && Number.isFinite(item.marks)) question.marks = item.marks;
+    return { question };
   }
 
   function parseQuizJsonWithDiagnostic(rawText) {
-    if (typeof rawText !== "string" || !rawText.trim()) {
-      return { questions: null, reason: "empty text", skipped: 0 };
-    }
-
+    if (typeof rawText !== "string" || !rawText.trim()) return { questions: null, reason: "empty text", skipped: 0 };
     const text = rawText.replace(/[\u200B-\u200D\uFEFF]/g, "").replace(/\u00A0/g, " ");
-    const starts = Array.from(text.matchAll(OBJECT_START), (match) => match.index);
-    const groups = [];
-    let previousEnd = 0;
+    const questions = [];
     let skipped = 0;
     let lastReason = "";
 
-    for (let i = 0; i < starts.length; i++) {
-      const parsed = parseObject(text.slice(starts[i], starts[i + 1] ?? text.length));
-      const item = parsed ? normalizeItem(parsed.value) : { reason: "unreadable JSON object" };
-      if (item.placeholder) continue;
-      if (!item.question) {
-        lastReason = item.reason;
-        skipped++;
-        if (groups.length) groups[groups.length - 1].skipped++;
+    for (let i = 0; i < text.length;) {
+      const brace = text.indexOf("{", i);
+      if (brace === -1) break;
+      const parsed = parseBalancedObject(text, brace);
+      if (!parsed.value) {
+        i = parsed.end;
         continue;
       }
-      // A "[" right before an object marks the start of a new quiz array.
-      if (!groups.length || /\[\s*$/.test(text.slice(previousEnd, starts[i]))) {
-        groups.push({ questions: [], skipped: 0 });
+      const item = normalizeItem(parsed.value);
+      i = parsed.end;
+
+      if (item.placeholder) continue;
+      if (!item.question) {
+        skipped++;
+        lastReason = item.reason || "unreadable item";
+        continue;
       }
-      groups[groups.length - 1].questions.push(item.question);
-      previousEnd = starts[i] + parsed.end;
+      questions.push(item.question);
     }
 
-    const latest = groups[groups.length - 1];
-    if (latest) return { questions: latest.questions, reason: null, skipped: latest.skipped };
-
-    return {
-      questions: null,
-      reason: skipped ? `${skipped} question object(s) found, none valid (${lastReason})` : "no question objects found",
-      skipped
-    };
-  }
-
-  function parseQuizJson(rawText) {
-    return parseQuizJsonWithDiagnostic(rawText).questions;
+    if (questions.length) return { questions, reason: null, skipped };
+    return { questions: null, reason: skipped ? `${skipped} item object(s) found, none valid (${lastReason})` : "no question objects found", skipped };
   }
 
   globalThis.QuizForgeParser = Object.freeze({
-    parseQuizJson,
-    parseQuizJsonWithDiagnostic
+    parseQuizJson: (rawText) => parseQuizJsonWithDiagnostic(rawText).questions,
+    parseQuizJsonWithDiagnostic,
+    repairJson
   });
 })();

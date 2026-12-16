@@ -47,7 +47,242 @@
     return `I am a university professor writing an exam for my students. From the attached lecture file, create exactly ${n} high-difficulty questions. Rules: professional academic/university exam style focusing on deep understanding and 'between the lines' details. Use ONLY the provided slides; strictly no external information or internet data. Clear, simple, uncomplicated English. No explanations or definitions in parentheses. Do not ask about small text inside diagrams. Shuffle the questions; do NOT follow the slide order. ${tfRule} Answers must be extremely concise (maximum 5-8 words) and copied verbatim as stated in the lecture, with no paraphrasing. Include "t" as the lecture section or heading (maximum 6 words). Output ONLY a raw valid JSON array with no extra text: [{"q": "question text", "o": ["exact correct answer", "plausible distractor 1", "plausible distractor 2", "plausible distractor 3"], "t": "Lecture heading"}] (for True/False use 2 options in "o" with the correct one first).`;
   }
 
-  function buildOralBiologyPrompt(questionCount) {
+  function buildOralBiologySinglePrompt(runNumber, addComparison) {
+    return `ROLE
+You are the Oral Biology examiner at a Faculty of Dentistry. You wrote the attached past exams. Write a practice quiz in exactly your own style, difficulty and traps.
+
+ENVIRONMENT
+- There is no Interactive Quiz widget here. Ignore that phrase.
+- Attached: one lecture PDF (and past exams, if any). Read every page fully, including text inside images. Bold and colored text, lists and "Clinical considerations" pages are what you test.
+- Output ONLY one raw valid JSON array in ONE code block. No HTML, no prose, no markdown outside the code block.
+- Do not ask me questions, do not write a plan, do not summarize. Output only the JSON code block.
+- Run the SELF-CHECK silently before writing the JSON.
+
+COUNTS
+30 items = 20 MCQ (4 options) + 10 True/False. No essay, unless I write "add comparison" (then add 1 comparison as a separate last part).
+Shuffle everything. Never follow slide order.
+
+VARIETY
+RUN NUMBER: ${runNumber}
+Silently list every testable fact in the lecture (bold, colored, headline, list item, number, clinical point). Then pick the items at random from that list, guided by the run number. Different run numbers must give mostly different questions. Every heading must be covered at least once.
+
+SCOPE
+- Facts, answers and distractors come ONLY from the attached lecture. No outside knowledge, even if it is true.
+- About 30% of items come from clinical / applied pages.
+- Use numbers, percentages, sizes and ages exactly as written in the lecture. If the lecture has numbers, at least 3 items test a number.
+- Ignore small text inside diagrams and images.
+
+PAST EXAMS (only if attached)
+About 30% of items are re-worded versions of past-exam questions whose topic appears in this lecture: same concept, same trap, new wording, at least 2 new distractors. Never copy a past question word for word. Start the explanation with [PAST] or [NEW]. Ignore past questions about topics that are not in this lecture.
+
+MCQ DESIGN
+- 40% direct recall: "What is the origin / percentage / thickness / function / importance of X?", "Which of the following cells / fibers / layers ...?"
+- 30% clinical scenario: a patient, a radiograph, a cavity preparation, a restoration or aging. Base it on a clinical page. Ask for the cause, mechanism, stage, name or structure.
+- 20% discrimination: "Which of the following describes X accurately?" Every option is a TRUE feature of a different structure, stage or type from the lecture. Only one belongs to X.
+- 10% reasoning: "How can you explain ...?", "Why ...?", "What is the aim of ...?"
+- No "EXCEPT" or "NOT" questions.
+
+OPTION DESIGN (use all of these)
+1. Same-family list: four members of one list from the lecture.
+2. Fixed frame with one word changed (for example a direction or a location).
+3. 2x2 combinations: each option mixes two attributes, only one combination is correct.
+4. Close or overlapping numbers taken from the same lecture.
+5. Pair options for composition questions.
+6. Superlatives: highest, lowest, first, last.
+Options are 1-12 words, same grammar, similar length. The correct option is never the longest. Balance the position of the correct option. No "all/none of the above". No definitions in parentheses.
+If the lecture classifies something in a specific way, follow the lecture's own classification.
+
+TRUE/FALSE DESIGN
+- One idea per statement, 8-20 words, written like a lecture bullet. About 50% False.
+- True = near-verbatim lecture sentence.
+- False = the same sentence with ONE key element changed (structure, direction, more/less, percentage, type, stage, cause/effect, time).
+- Absolute words (only, all, entire, always) appear in both true and false statements. Never use them as a clue. No double negatives.
+
+DIFFICULTY
+40% easy recall, 40% medium discrimination, 20% hard application. Simple academic English like a real exam.
+
+EXPLANATION
+Max 2 lines: [PAST]/[NEW] + lecture heading. Then the trap used.
+
+OUTPUT FORMAT (JSON FOR QUIZFORGE)
+Output a single valid JSON array inside one \`\`\`json code block.
+- Put the exact correct answer FIRST in "o" (index 0). QuizForge automatically shuffles MCQ options on display and locks True/False display order to True / False.
+- MCQ object: {"type":"mcq","part":"MCQ","q":"...","o":["exact correct answer","distractor 1","distractor 2","distractor 3"],"e":"[PAST]/[NEW] + lecture heading. Trap used.","t":"Lecture heading"}
+- True/False object: {"type":"tf","part":"True/False","q":"...","o":["True","False"],"e":"[PAST]/[NEW] + lecture heading. Trap used.","t":"Lecture heading"} (use ["False","True"] when the statement is False so the correct answer is still at index 0)
+- Comparison object (ONLY if I write "add comparison"): {"type":"essay","part":"Comparison","q":"Compare between the followings: [A] vs [B] regarding ([criterion 1], [criterion 2], [criterion 3]).","items":["A","B"],"criteria":["criterion 1","criterion 2","criterion 3"],"rows":[{"criterion":"criterion 1","a":"max 8 words","b":"max 8 words"}],"e":"[PAST]/[NEW] + lecture heading","t":"Lecture heading"}
+- Keep JSON strictly valid (escape inner quotes as \", no trailing commas, no raw newlines inside strings).
+
+SELF-CHECK
+- Exactly one option is correct according to the lecture and the others are wrong according to the lecture.
+- Every False statement is false according to the lecture itself.
+- Delete any item that needs outside knowledge.
+- The answer cannot be guessed from length, wording or position.
+- Counts match exactly.
+
+${addComparison ? "\nadd comparison" : ""}`.trim();
+  }
+
+  function buildOralBiologyChapterPrompt(runNumber) {
+    return `ROLE
+You are the Oral Biology examiner at a Faculty of Dentistry. You wrote the attached past exams. Write a chapter-level practice exam in exactly your own style, difficulty and traps.
+
+ENVIRONMENT
+- There is no Interactive Quiz widget here. Ignore that phrase.
+- Attached: several lecture PDFs of ONE chapter (and past exams, if any). Read every page fully, including text inside images. Bold and colored text, lists and "Clinical considerations" pages are what you test.
+- Output ONLY one raw valid JSON array in ONE code block. No HTML, no prose, no markdown outside the code block.
+- Do not ask me questions, do not write a plan, do not summarize. Output only the JSON code block.
+- Run the SELF-CHECK silently before writing the JSON.
+
+COUNTS
+Part 1: 30 MCQ (4 options). Part 2: 20 True/False. Part 3: 2 comparison essays. Total = 50 questions + 2 comparisons.
+Shuffle MCQ and T/F. Never follow slide order. Give each lecture a fair share based on its length, and at least 3 items per lecture.
+
+VARIETY
+RUN NUMBER: ${runNumber}
+Silently list every testable fact in each lecture (bold, colored, headline, list item, number, clinical point). Then pick items at random from that list, guided by the run number. Different run numbers must give mostly different questions. Every heading must be covered at least once.
+
+SCOPE
+- Facts, answers and distractors come ONLY from the attached lectures. No outside knowledge, even if it is true.
+- About 30% of items come from clinical / applied pages.
+- Include at least 8 items that compare similar structures across different lectures of the chapter.
+- Use numbers, percentages, sizes and ages exactly as written. At least 10% of items test a number.
+- Ignore small text inside diagrams and images.
+
+PAST EXAMS (only if attached)
+About 30% of MCQ and T/F items are re-worded versions of past-exam questions whose topic appears in these lectures: same concept, same trap, new wording, at least 2 new distractors. Never copy a past question word for word. Start the explanation with [PAST] or [NEW]. Ignore past questions about topics that are not in these lectures.
+
+MCQ DESIGN
+- 40% direct recall: "What is the origin / percentage / thickness / function / importance of X?", "Which of the following cells / fibers / layers ...?"
+- 30% clinical scenario: a patient, a radiograph, a cavity preparation, a restoration, aging, or a drug/disease effect. Base it on a clinical page. Ask for the cause, mechanism, stage, name or structure.
+- 20% discrimination: "Which of the following describes X accurately?" Every option is a TRUE feature of a different structure, stage or type from the lectures. Only one belongs to X.
+- 10% reasoning: "How can you explain ...?", "Why ...?", "What is the aim of ...?"
+- No "EXCEPT" or "NOT" questions.
+
+OPTION DESIGN (use all of these)
+1. Same-family list: four members of one list from the lectures (types, fibers, cells, layers, theories).
+2. Fixed frame with one word changed (for example a direction or a location).
+3. 2x2 combinations: each option mixes two attributes, only one combination is correct.
+4. Close or overlapping numbers taken from the same lecture.
+5. Pair options for composition questions.
+6. Superlatives: highest, lowest, first, last.
+Options are 1-12 words, same grammar, similar length. The correct option is never the longest. Balance the position of the correct option. No "all/none of the above". No definitions in parentheses.
+If the lectures classify something in a specific way, follow the lectures' own classification.
+
+TRUE/FALSE DESIGN
+- One idea per statement, 8-20 words, written like a lecture bullet. About 50% False.
+- True = near-verbatim lecture sentence.
+- False = the same sentence with ONE key element changed (structure, direction, more/less, percentage, type, stage, cause/effect, time).
+- Absolute words (only, all, entire, always) appear in both true and false statements. Never use them as a clue. No double negatives.
+
+COMPARISON ESSAY DESIGN
+- Format: "Compare between the followings: [A] vs [B] regarding ([criterion 1], [criterion 2], [criterion 3])."
+- A and B are two members of one family in the lectures (types, groups, stages). Use 2 to 4 criteria such as origin, time of incidence, stimulus, location, thickness, diameter, direction, function.
+- Model answer = a table row per criterion, exact lecture wording, max 8 words per cell.
+
+DIFFICULTY
+40% easy recall, 40% medium discrimination, 20% hard application. Simple academic English like a real exam.
+
+EXPLANATION
+Max 2 lines: [PAST]/[NEW] + lecture name and heading. Then the trap used.
+
+OUTPUT FORMAT (JSON FOR QUIZFORGE)
+Output a single valid JSON array inside one \`\`\`json code block containing ALL 52 items (keep formatting compact if needed so nothing is truncated).
+- Put the exact correct answer FIRST in "o" (index 0). QuizForge automatically shuffles MCQ options on display and locks True/False display order to True / False.
+- Part 1 MCQ: {"type":"mcq","part":"Part 1: MCQ","q":"...","o":["exact correct answer","distractor 1","distractor 2","distractor 3"],"e":"[PAST]/[NEW] + lecture name and heading. Trap used.","t":"Lecture heading"}
+- Part 2 T/F: {"type":"tf","part":"Part 2: True/False","q":"...","o":["True","False"],"e":"[PAST]/[NEW] + lecture name and heading. Trap used.","t":"Lecture heading"} (use ["False","True"] when False so index 0 is correct)
+- Part 3 Comparisons: {"type":"essay","part":"Part 3: Comparisons","q":"Compare between the followings: [A] vs [B] regarding ([criterion 1], [criterion 2], [criterion 3]).","items":["A","B"],"criteria":["criterion 1","criterion 2","criterion 3"],"rows":[{"criterion":"criterion 1","a":"max 8 words","b":"max 8 words"}],"e":"[PAST]/[NEW] + lecture name and heading","t":"Lecture heading"}
+- Keep JSON strictly valid (escape inner quotes as \", no trailing commas, no raw newlines inside strings).
+
+SELF-CHECK
+- Exactly one option is correct according to the lectures and the others are wrong according to the lectures.
+- Every False statement is false according to the lectures themselves.
+- Delete any item that needs outside knowledge.
+- The answer cannot be guessed from length, wording or position.
+- Counts match exactly.`.trim();
+  }
+
+  function buildOralBiologyFinalPrompt(runNumber) {
+    return `ROLE
+You are the Oral Biology examiner at a Faculty of Dentistry. You wrote the attached past exams, including the real final. Write ONE complete mock final exam that matches your real final in format, mark distribution, question style, traps and difficulty. It must be a NEW exam, not a copy.
+
+ENVIRONMENT
+- There is no Interactive Quiz widget here. Ignore that phrase.
+- Attached: the whole-course lecture PDF (and past exams, if any). Read every page fully, including text inside images. Bold and colored text, lists and "Clinical considerations" pages are what you test.
+- Output ONLY one raw valid JSON array in ONE code block. No HTML, no prose, no markdown outside the code block. If the output is very long, keep the JSON compact and do not shorten the question count.
+- Do not ask me questions, do not write a plan, do not summarize. Output only the JSON code block.
+- Run the SELF-CHECK silently before writing the JSON.
+
+EXAM FORMAT (same as the real final, 40 marks)
+Question Num 1 : MCQ [20 Marks] = 40 MCQ, 4 options, 0.5 mark each.
+Question Num 2 : T & F [10 Marks] = 20 True/False, 0.5 mark each.
+Question Num 3 : Essay [10 Marks] = 3 comparisons. Format: "Compare between the followings: [A] vs [B] regarding ([criterion 1], [criterion 2], [criterion 3])." The 10 marks are split equally over all criteria rows of the 3 comparisons.
+Use these exact part headings in the "part" field of each JSON item.
+
+VARIETY (this exam must be different every time)
+RUN NUMBER: ${runNumber}
+1. Silently list every testable fact in every lecture (bold, colored, headline, list item, number, clinical point). Make sure this list is at least 3 times larger than the number of items needed.
+2. Pick the items from that list at random, guided by the run number. Different run numbers must give mostly different questions, options and comparisons.
+3. If I say "new variant" in the same chat, do not reuse any fact used in the previous variant.
+4. Never copy a past-exam question word for word. A past-exam concept may appear again, but with new wording and at least 2 new distractors.
+
+COVERAGE
+- Give every lecture a share of questions proportional to its length, and at least 2 items per lecture. Cover every major heading of the course.
+- About 30% of MCQ and T/F items come from clinical / applied pages.
+- At least 4 MCQ and 2 T/F test a number exactly as written in the lectures (percentage, thickness, size, age).
+- The 3 comparisons come from 3 different lectures. Each compares two members of one family (types, groups, stages, fibers) with 2 to 4 criteria.
+- Facts, answers and distractors come ONLY from the attached lectures. No outside knowledge, even if it is true. Ignore small text inside diagrams and images.
+- If past exams are attached: about 30% of MCQ and T/F items are re-worded versions of past-exam concepts whose topic appears in the lectures. Start the explanation with [PAST] or [NEW].
+
+MCQ DESIGN (40 questions)
+- About 16 direct recall: "What is the origin / percentage / thickness / function / importance of X?", "Which of the following cells / fibers / layers ...?", "Which of the following is a ... of X?"
+- About 12 clinical scenarios: "A patient came to the clinic complaining from ..., how can you explain this condition?", "In the clinic during cavity preparation in a ...-year-old patient, you noticed ... Why ...?", "On examining a radiograph of ... you noticed ... What is this?", "What is your last choice to treat ...?" Base each one on a clinical page. Ask for the cause, mechanism, stage, name or structure.
+- About 8 discrimination: "Which of the following describes X accurately?" / "How can you describe X correctly?" Every option is a TRUE feature of a different structure, stage or type. Only one belongs to X.
+- About 4 reasoning: "Why was this theory considered inconvenient?", "How can you explain ...?", "What is the aim of ...?"
+- No "EXCEPT" or "NOT" questions.
+
+OPTION DESIGN (use all of these across the exam)
+1. Same-family list: four members of one list from the lectures (fiber groups, types of dentin, cells, layers, theories).
+2. Fixed frame with one word changed (for example "Oblique toward the distal / cervical / mesial / occlusal").
+3. 2x2 combinations: each option mixes two attributes (for example "40 microns in height with the nucleus at the basal part"), only one combination is correct.
+4. Close or overlapping numbers taken from the same lecture (for example 30-35%, 30%, 50-55%, 40-45%).
+5. Pair options for composition questions.
+6. Superlatives: highest, lowest, first, last, most.
+Options are 1-12 words, same grammar, similar length. The correct option is never the longest. Balance the position of the correct option across A-D. No "all/none of the above". No definitions in parentheses.
+If the lectures classify something in a specific way (for example which fibers belong to which group), follow the lectures' own classification and make sure only one option fits.
+
+TRUE/FALSE DESIGN (20 statements)
+- One idea per statement, 8-20 words, written like a lecture bullet. Exactly 10 True and 10 False, in random order.
+- True = near-verbatim lecture sentence.
+- False = the same sentence with ONE key element changed: a structure (premolars/molars), a direction, a comparison (thicker/thinner, more/less), a percentage, a type or name, a stage, a cause/effect, a time (before/after, permanent/deciduous).
+- Absolute words (only, all, entire, always, must) appear in BOTH true and false statements. Never use them as a clue. No double negatives.
+
+COMPARISON ESSAY DESIGN
+- Model answer = one table row per criterion, exact lecture wording, max 8 words per cell.
+- QuizForge renders each comparison with a text box to write your answer, a "Show model answer" button, and a tick box per criterion row ("I got it").
+
+DIFFICULTY
+About 40% easy recall, 40% medium discrimination, 20% hard application. Simple academic English like a real exam. No trivia from tiny text.
+
+EXPLANATION (MCQ and T/F)
+Max 2 lines: [PAST]/[NEW] + lecture name and heading. Then the trap used.
+
+OUTPUT FORMAT (JSON FOR QUIZFORGE)
+Output a single valid JSON array inside one \`\`\`json code block containing ALL 63 items in order (40 MCQ, 20 T/F, 3 Essays). Use compact single-line objects so the output does not truncate.
+- Put the exact correct answer FIRST in "o" (index 0). QuizForge automatically shuffles MCQ options on display and locks True/False display order to True / False.
+- Question Num 1 (40 items): {"type":"mcq","part":"Question Num 1 : MCQ [20 Marks]","marks":0.5,"q":"...","o":["exact correct answer","distractor 1","distractor 2","distractor 3"],"e":"[PAST]/[NEW] + lecture name and heading. Trap used.","t":"Lecture heading"}
+- Question Num 2 (20 items): {"type":"tf","part":"Question Num 2 : T & F [10 Marks]","marks":0.5,"q":"...","o":["True","False"],"e":"[PAST]/[NEW] + lecture name and heading. Trap used.","t":"Lecture heading"} (use ["False","True"] when False so index 0 is correct)
+- Question Num 3 (3 items): {"type":"essay","part":"Question Num 3 : Essay [10 Marks]","q":"Compare between the followings: [A] vs [B] regarding ([criterion 1], [criterion 2], [criterion 3]).","items":["A","B"],"criteria":["criterion 1","criterion 2","criterion 3"],"rows":[{"criterion":"criterion 1","a":"max 8 words","b":"max 8 words"}],"e":"[PAST]/[NEW] + lecture name and heading","t":"Lecture heading"}
+- Keep JSON strictly valid (escape inner quotes as \", no trailing commas, no raw newlines inside strings).
+
+SELF-CHECK
+- Exactly one option is correct according to the lectures and every other option is wrong according to the lectures.
+- Every False statement is false according to the lectures themselves.
+- Delete and replace any item that needs outside knowledge.
+- The answer cannot be guessed from length, wording or position.
+- Counts match exactly: 40 MCQ, 20 T/F (10 True / 10 False), 3 comparisons.`.trim();
+  }
+
+  function setCountForSubject(subjectId) {
     const n = Math.max(5, Math.min(60, Number(questionCount) || 30));
     const mcqCount = Math.round(n * (2 / 3));
     const tfCount = n - mcqCount;
@@ -235,14 +470,33 @@ SELF-CHECK BEFORE OUTPUT
             <option value="">Loading subjects…</option>
           </select>
         </div>
-        <div class="qf-tb-row">
+        <div class="qf-tb-row qf-tb-generic-count">
           <label for="qf-question-count">Questions (5–60)</label>
           <input id="qf-question-count" class="qf-tb-input" type="number" min="5" max="60" value="35" />
         </div>
-        <label class="qf-tb-check-label">
+        <label class="qf-tb-check-label qf-tb-generic-tf">
           <input id="qf-include-tf" type="checkbox" />
           <span>Include ~30% True/False</span>
         </label>
+        <div id="qf-ob-mode-wrap" class="qf-ob-controls hidden">
+          <label for="qf-ob-mode">Oral Biology Mode</label>
+          <select id="qf-ob-mode" class="qf-tb-select">
+            <option value="single">Single Lecture (30: 20 MCQ + 10 T/F)</option>
+            <option value="chapter">Full Chapter (50 + 2 Comparisons)</option>
+            <option value="final">Mock Final Exam (40 Marks)</option>
+          </select>
+          <label id="qf-ob-add-wrap" class="qf-tb-check-label">
+            <input id="qf-ob-add-comparison" type="checkbox" />
+            <span>Add 1 comparison</span>
+          </label>
+          <div class="qf-tb-row">
+            <label for="qf-run-number">Run Number</label>
+            <span class="qf-run-actions">
+              <input id="qf-run-number" class="qf-tb-input" type="text" inputmode="numeric" />
+              <button type="button" id="qf-run-shuffle" class="qf-tb-mini-btn">Shuffle</button>
+            </span>
+          </div>
+        </div>
         <button type="button" id="qf-insert-btn" class="qf-tb-btn">Insert Quiz Prompt</button>
         <button type="button" id="qf-open-last-btn" class="qf-tb-btn qf-tb-btn-secondary">Open Last Quiz</button>
         <div id="qf-tb-status" class="qf-tb-status" role="status" aria-live="polite"></div>
@@ -255,6 +509,12 @@ SELF-CHECK BEFORE OUTPUT
     const countInput = toolbar.querySelector("#qf-question-count");
     const subjectSelect = toolbar.querySelector("#qf-subject-select");
     const tfCheckbox = toolbar.querySelector("#qf-include-tf");
+    const obWrap = toolbar.querySelector("#qf-ob-mode-wrap");
+    const obMode = toolbar.querySelector("#qf-ob-mode");
+    const obAddWrap = toolbar.querySelector("#qf-ob-add-wrap");
+    const obAddComparison = toolbar.querySelector("#qf-ob-add-comparison");
+    const runNumberInput = toolbar.querySelector("#qf-run-number");
+    const runShuffle = toolbar.querySelector("#qf-run-shuffle");
     const insertBtn = toolbar.querySelector("#qf-insert-btn");
     const openLastBtn = toolbar.querySelector("#qf-open-last-btn");
     const statusEl = toolbar.querySelector("#qf-tb-status");
@@ -283,10 +543,42 @@ SELF-CHECK BEFORE OUTPUT
       countInput.value = String(val);
     });
 
+    const randomRunNumber = () => String(Math.floor(Math.random() * 9900) + 100);
+    runNumberInput.value = randomRunNumber();
+    if (chrome?.storage?.local) {
+      chrome.storage.local.get(["oralBiologyMode", "oralBiologyRunNumber"], (data) => {
+        if (data.oralBiologyMode) obMode.value = data.oralBiologyMode;
+        if (/^\d+$/.test(String(data.oralBiologyRunNumber || ""))) runNumberInput.value = String(data.oralBiologyRunNumber);
+      });
+    }
+
+    function syncOralControls() {
+      const selectedSubject = savedSubjects.find((subject) => subject.id === selectedSubjectId);
+      const isOral = isOralBiologySubject(selectedSubject);
+      obWrap.classList.toggle("hidden", !isOral);
+      toolbar.querySelector(".qf-tb-generic-count")?.classList.toggle("hidden", isOral);
+      toolbar.querySelector(".qf-tb-generic-tf")?.classList.toggle("hidden", isOral);
+      obAddWrap.classList.toggle("hidden", obMode.value !== "single");
+    }
+    syncOralControls();
+
     subjectSelect.addEventListener("change", () => {
       selectedSubjectId = subjectSelect.value;
       setCountForSubject(selectedSubjectId);
       saveSelectedSubject(selectedSubjectId);
+      syncOralControls();
+    });
+    obMode.addEventListener("change", () => {
+      obAddWrap.classList.toggle("hidden", obMode.value !== "single");
+      chrome?.storage?.local?.set?.({ oralBiologyMode: obMode.value });
+    });
+    runShuffle.addEventListener("click", () => {
+      runNumberInput.value = randomRunNumber();
+      chrome?.storage?.local?.set?.({ oralBiologyRunNumber: runNumberInput.value });
+    });
+    runNumberInput.addEventListener("change", () => {
+      runNumberInput.value = String(runNumberInput.value.trim()).replace(/\D/g, "") || randomRunNumber();
+      chrome?.storage?.local?.set?.({ oralBiologyRunNumber: runNumberInput.value });
     });
 
     insertBtn.addEventListener("click", () => {
@@ -294,9 +586,19 @@ SELF-CHECK BEFORE OUTPUT
       countInput.value = String(n);
       const includeTF = tfCheckbox.checked;
       const selectedSubject = savedSubjects.find((subject) => subject.id === selectedSubjectId);
-      const promptText = isOralBiologySubject(selectedSubject)
-        ? buildOralBiologyPrompt(n)
-        : buildQuizPrompt(n, includeTF);
+      let promptText;
+      if (isOralBiologySubject(selectedSubject)) {
+        const runNumber = String(runNumberInput.value.trim()).replace(/\D/g, "") || randomRunNumber();
+        runNumberInput.value = runNumber;
+        chrome?.storage?.local?.set?.({ oralBiologyRunNumber: runNumber, oralBiologyMode: obMode.value });
+        promptText = obMode.value === "chapter"
+          ? buildOralBiologyChapterPrompt(runNumber)
+          : obMode.value === "final"
+            ? buildOralBiologyFinalPrompt(runNumber)
+            : buildOralBiologySinglePrompt(runNumber, obAddComparison.checked);
+      } else {
+        promptText = buildQuizPrompt(n, includeTF);
+      }
 
       const target = findPromptInput();
       if (!target) {
@@ -510,7 +812,7 @@ SELF-CHECK BEFORE OUTPUT
     if (!turn || !turn.isConnected || isUserTurn(turn)) return;
     if (turn.querySelector('[data-qf-injected="true"]')) return;
     const text = turn.textContent || "";
-    if (/"q"\s*:/.test(text) && /"o"\s*:/.test(text)) injectInlineLaunchButton(turn);
+    if (/"q"\s*:/.test(text) && (/"o"\s*:/.test(text) || (/"criteria"\s*:/.test(text) && /"rows"\s*:/.test(text)))) injectInlineLaunchButton(turn);
   }
 
   function scanRecentTurns(limit = 4) {

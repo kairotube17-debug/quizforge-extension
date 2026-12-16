@@ -1518,6 +1518,22 @@
     });
   }
 
+  function isStructuredExam(questions) {
+    const items = Array.isArray(questions) ? questions : [];
+    const essays = items.filter((item) => item.type === "essay");
+    const parts = new Set(items.map((item) => item.part).filter((part) => typeof part === "string" && part.trim()));
+    return essays.length > 0 || parts.size > 1;
+  }
+
+  function isMockFinal(questions) {
+    const items = Array.isArray(questions) ? questions : [];
+    const essays = items.filter((item) => item.type === "essay");
+    const mcq = items.filter((item) => item.type === "mcq");
+    const tf = items.filter((item) => item.type === "tf");
+    return items.some((item) => /^Question Num [123]/.test(item.part || "")) ||
+      (essays.length >= 3 && mcq.length >= 40 && tf.length >= 20);
+  }
+
   function startQuizSession({ subjectId, title, rawQuestions, mode, lectureKey = null, lectureTitle = null }) {
     const now = Date.now();
     const preparedQuestions = mode === "retry"
@@ -1534,17 +1550,39 @@
         ]
       : shuffleArray(preparedQuestions)
     ).map((item) => {
+      if (item.type === "essay") {
+        return {
+          type: "essay",
+          q: item.q,
+          items: Array.isArray(item.items) ? item.items : ["Item A", "Item B"],
+          criteria: Array.isArray(item.criteria) ? item.criteria : [],
+          rows: Array.isArray(item.rows) ? item.rows : [],
+          ...(typeof item.e === "string" ? { e: item.e } : {}),
+          ...(typeof item.part === "string" ? { part: item.part } : {}),
+          ...(typeof item.t === "string" ? { t: item.t } : {}),
+          answerText: "",
+          tickedRows: [],
+          modelShown: false,
+          selectedAnswer: null,
+          isCorrect: null,
+          originalO: []
+        };
+      }
       const correctAnswer = item.o[0];
-      const shuffledOptions = shuffleArray(item.o);
+      const isTf = item.type === "tf" || (item.o.length === 2 && item.o.map((v) => String(v).toLowerCase()).includes("true") && item.o.map((v) => String(v).toLowerCase()).includes("false"));
+      const displayOptions = isTf ? ["True", "False"] : shuffleArray(item.o);
       return {
+        type: isTf ? "tf" : "mcq",
         q: item.q,
         ...(typeof item.e === "string" ? { e: item.e } : {}),
+        ...(typeof item.part === "string" ? { part: item.part } : {}),
+        ...(typeof item.marks === "number" ? { marks: item.marks } : {}),
         t: getQuestionTopic(item.t),
         originalO: item.o,
         streak: item.streak || 0,
         dueAt: item.dueAt || 0,
         correctAnswer,
-        options: shuffledOptions,
+        options: displayOptions,
         selectedAnswer: null,
         isCorrect: null
       };
@@ -1616,7 +1654,7 @@
     // Question card
     const answered = current.selectedAnswer !== null;
     els.questionTypeBadge.textContent =
-      current.options.length === 2 ? "True / False" : "Multiple Choice";
+      current.type === "essay" ? "Comparison" : current.type === "tf" || current.options?.length === 2 ? "True / False" : "Multiple Choice";
     const questionMeta = els.questionCard.querySelector(".question-meta");
     let masteryIndicator = questionMeta.querySelector(".lecture-mastery-pill");
     if (session.mode === "lecture-missed") {
@@ -1635,12 +1673,97 @@
       masteryIndicator?.remove();
     }
     els.questionText.textContent = current.q;
-    els.questionExplanation.textContent = current.e || "";
-    els.questionExplanation.classList.toggle("hidden", !answered || typeof current.e !== "string" || !current.e.trim());
+    els.questionExplanation.replaceChildren();
+    if (answered && typeof current.e === "string" && current.e.trim()) {
+      els.questionExplanation.classList.remove("hidden");
+      const match = current.e.match(/^\[(PAST|NEW)\]\s*(.*)$/);
+      if (match) {
+        const badge = document.createElement("span");
+        badge.className = `explanation-badge ${match[1].toLowerCase()}`;
+        badge.textContent = `[${match[1]}]`;
+        els.questionExplanation.append(badge, document.createTextNode(match[2]));
+      } else {
+        els.questionExplanation.textContent = current.e;
+      }
+    } else {
+      els.questionExplanation.classList.add("hidden");
+    }
+
+    questionMeta.querySelector(".part-heading-pill")?.remove();
+    if (current.part) {
+      const part = document.createElement("span");
+      part.className = "part-heading-pill";
+      part.textContent = current.part;
+      questionMeta.appendChild(part);
+    }
 
     els.optionsContainer.innerHTML = "";
     const letters = ["A", "B", "C", "D", "E", "F"];
 
+    if (current.type === "essay") {
+      els.optionsContainer.className = "comparison-wrap";
+      const textarea = document.createElement("textarea");
+      textarea.className = "comparison-textarea";
+      textarea.placeholder = "Write your comparison points here...";
+      textarea.value = current.answerText || "";
+      textarea.addEventListener("input", () => { current.answerText = textarea.value; persistSession(); });
+      els.optionsContainer.appendChild(textarea);
+
+      const tickCount = () => (current.tickedRows || []).filter((v) => v === true).length;
+      const renderTable = () => {
+        els.optionsContainer.querySelector(".comparison-table-scroll")?.remove();
+        const scroll = document.createElement("div");
+        scroll.className = "comparison-table-scroll";
+        const table = document.createElement("table");
+        table.className = "comparison-table";
+        table.innerHTML = `<thead><tr><th>Criterion</th><th>${(current.items[0] || "Item A")}</th><th>${(current.items[1] || "Item B")}</th><th>I got it</th></tr></thead>`;
+        const tbody = document.createElement("tbody");
+        (current.rows || []).forEach((row, index) => {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `<td></td><td></td><td></td><td><button type="button" class="comparison-got-btn"></button></td>`;
+          tr.children[0].textContent = row.criterion || "";
+          tr.children[1].textContent = row.a || "";
+          tr.children[2].textContent = row.b || "";
+          const btn = tr.querySelector("button");
+          const ticked = Boolean((current.tickedRows || [])[index]);
+          btn.classList.toggle("is-ticked", ticked);
+          btn.textContent = ticked ? "Ticked" : "I got it";
+          btn.addEventListener("click", () => {
+            current.tickedRows = Array.isArray(current.tickedRows) ? current.tickedRows : [];
+            current.tickedRows[index] = !Boolean(current.tickedRows[index]);
+            persistSession();
+            renderTable();
+          });
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        scroll.appendChild(table);
+        els.optionsContainer.appendChild(scroll);
+        let live = els.optionsContainer.querySelector(".comparison-live-score");
+        if (!live) { live = document.createElement("div"); live.className = "comparison-live-score muted-text"; els.optionsContainer.appendChild(live); }
+        live.textContent = `${tickCount()} / ${(current.rows || []).length} rows ticked`;
+      };
+
+      if (session.mode === "practice" || session.mode === "normal") {
+        const modelBtn = document.createElement("button");
+        modelBtn.type = "button";
+        modelBtn.className = "btn btn-ghost";
+        modelBtn.textContent = current.modelShown ? "Hide Model Answer" : "Show Model Answer";
+        modelBtn.addEventListener("click", () => { current.modelShown = !current.modelShown; persistSession(); renderPlayer(); });
+        els.optionsContainer.appendChild(modelBtn);
+        if (current.modelShown) renderTable();
+      } else if (session.mode === "exam") {
+        const examNote = document.createElement("div");
+        examNote.className = "muted-text";
+        examNote.textContent = "Model answer is hidden until the exam is finished.";
+        els.optionsContainer.appendChild(examNote);
+      }
+      els.prevQuestionBtn.disabled = idx === 0;
+      els.nextQuestionBtn.textContent = idx === total - 1 ? "Finish Quiz" : "Next →";
+      return;
+    }
+
+    els.optionsContainer.className = "options-container";
     current.options.forEach((optText, optIdx) => {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -2125,6 +2248,75 @@ ${JSON.stringify(selected, null, 2)}`;
     document.getElementById("dismiss-pending-btn").addEventListener("click", discardPending);
     document.getElementById("cancel-pending-btn").addEventListener("click", discardPending);
 
+    const launchModal = document.getElementById("modal-launch-options");
+    let pendingLaunch = null;
+
+    function openLaunchOptions(config) {
+      pendingLaunch = config;
+      const modeButtons = launchModal.querySelectorAll(".launch-mode-btn");
+      modeButtons.forEach((button) => {
+        button.classList.toggle("is-active", button.dataset.mode === "practice");
+        button.onclick = () => {
+          modeButtons.forEach((item) => item.classList.remove("is-active"));
+          button.classList.add("is-active");
+        };
+      });
+      const partWrap = document.getElementById("launch-part-options");
+      partWrap.replaceChildren();
+      const parts = [...new Set(config.questions.map((item) => {
+        const part = String(item.part || "");
+        if (item.type === "essay") return "Comparisons";
+        if (item.type === "tf" || part.includes("T & F") || part.includes("True/False")) return "T/F";
+        return "MCQ";
+      }))];
+      [{ label: "All", value: "All" }, ...parts.map((part) => ({ label: `${part === "T/F" ? "T/F" : part} only`, value: part }))].forEach((option) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "btn btn-ghost launch-part-btn";
+        button.classList.toggle("is-active", option.value === "All");
+        button.textContent = option.label;
+        button.dataset.part = option.value;
+        button.onclick = () => {
+          partWrap.querySelectorAll("button").forEach((item) => item.classList.remove("is-active"));
+          button.classList.add("is-active");
+        };
+        partWrap.appendChild(button);
+      });
+      const mock = isMockFinal(config.questions);
+      document.getElementById("launch-timer-wrap").classList.toggle("hidden", !mock);
+      document.getElementById("launch-timer-toggle").checked = false;
+      document.getElementById("launch-timer-minutes").value = mock ? "60" : "60";
+      openModal(launchModal);
+    }
+
+    function closeLaunchOptions() {
+      pendingLaunch = null;
+      closeModal(launchModal);
+    }
+    document.getElementById("launch-options-close").addEventListener("click", closeLaunchOptions);
+    document.getElementById("launch-options-cancel").addEventListener("click", closeLaunchOptions);
+    document.getElementById("launch-options-start").addEventListener("click", () => {
+      if (!pendingLaunch) return;
+      const selectedMode = launchModal.querySelector(".launch-mode-btn.is-active")?.dataset.mode || "practice";
+      const selectedPart = launchModal.querySelector(".launch-part-btn.is-active")?.dataset.part || "All";
+      let filtered = pendingLaunch.questions;
+      if (selectedPart !== "All") {
+        filtered = filtered.filter((item) => {
+          if (selectedPart === "Comparisons") return item.type === "essay";
+          if (selectedPart === "T/F") return item.type === "tf";
+          return item.type === "mcq";
+        });
+      }
+      const timerEnabled = !document.getElementById("launch-timer-wrap").classList.contains("hidden") && document.getElementById("launch-timer-toggle").checked;
+      const timerMinutes = Math.max(1, Number(document.getElementById("launch-timer-minutes").value) || 60);
+      closeLaunchOptions();
+      startQuizSession({ ...pendingLaunch.config, rawQuestions: filtered, mode: selectedMode });
+      if (timerEnabled) {
+        state.session.timerEndsAt = Date.now() + timerMinutes * 60000;
+        persistSession();
+      }
+    });
+
     els.pendingQuizForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!state.pendingQuiz) return;
@@ -2196,14 +2388,19 @@ ${JSON.stringify(selected, null, 2)}`;
       }
       closeModal(els.modalPendingQuiz);
 
-      startQuizSession({
+      const launchConfig = {
         subjectId: targetSubject.id,
         title: newQuiz.title,
         rawQuestions: newQuiz.questions,
         mode: "normal",
         lectureKey: normalizeLectureTitle(newQuiz.title),
         lectureTitle: cleanLectureTitle(newQuiz.title)
-      });
+      };
+      if (isStructuredExam(newQuiz.questions)) {
+        openLaunchOptions({ questions: newQuiz.questions, config: launchConfig });
+      } else {
+        startQuizSession(launchConfig);
+      }
     });
 
     // Paste Quiz JSON

@@ -244,6 +244,36 @@
     </div>
   </div>
 
+  <!-- MODAL: QUIZ LAUNCH OPTIONS -->
+  <div id="modal-launch-options" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-launch-title">
+    <div class="modal glass-card">
+      <div class="modal-header">
+        <h2 id="modal-launch-title">Start Structured Quiz</h2>
+        <button type="button" id="launch-options-close" class="modal-close" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-label">Mode</label>
+        <div id="launch-mode-options" class="option-launch-row">
+          <button type="button" class="btn btn-ghost launch-mode-btn is-active" data-mode="practice">Practice</button>
+          <button type="button" class="btn btn-ghost launch-mode-btn" data-mode="exam">Exam</button>
+        </div>
+        <label class="field-label">Part Filter</label>
+        <div id="launch-part-options" class="option-launch-row"></div>
+        <label id="launch-timer-wrap" class="auto-backup-toggle hidden">
+          <input id="launch-timer-toggle" type="checkbox" />
+          <span class="auto-backup-switch"></span>
+          <span>Timer</span>
+          <input id="launch-timer-minutes" class="text-input launch-timer-input" type="number" min="1" max="999" value="60" />
+          <span>minutes</span>
+        </label>
+        <div class="modal-footer">
+          <button type="button" id="launch-options-cancel" class="btn btn-ghost">Cancel</button>
+          <button type="button" id="launch-options-start" class="btn btn-primary">Start Quiz</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- MODAL: PASTE QUIZ JSON -->
   <div id="modal-paste-json" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-paste-title">
     <div class="modal modal-lg glass-card">
