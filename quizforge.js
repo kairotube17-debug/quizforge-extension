@@ -6,13 +6,17 @@
 (() => {
   const isExtension = typeof chrome !== "undefined" && !!(chrome.storage && chrome.storage.local);
   const parseQuizJson = globalThis.QuizForgeParser.parseQuizJson;
+  const syncMerge = globalThis.QuizForgeSyncMerge;
   const STORAGE_KEYS = {
     SUBJECTS: "subjects",
     PENDING_QUIZ: "pendingQuiz",
-      ACTIVE_SESSION: "activeSession",
-      AUTO_BACKUP: "autoBackupEnabled",
-      GIST_ID: "gistId",
-      GITHUB_TOKEN: "githubToken"
+    ACTIVE_SESSION: "activeSession",
+    AUTO_BACKUP: "autoBackupEnabled",
+    GIST_ID: "gistId",
+    GITHUB_TOKEN: "githubToken",
+    DELETED_QUIZ_IDS: "deletedQuizIds",
+    DELETED_SUBJECT_IDS: "deletedSubjectIds",
+    SYNC_DEVICE_ACKS: "syncDeviceAcks"
   };
 
   // App State
@@ -23,10 +27,15 @@
     autoBackupEnabled: true,
     gistId: "",
     githubToken: "",
+    deletedQuizIds: {},
+    deletedSubjectIds: {},
+    syncClientId: "",
+    syncDeviceAcks: {},
     session: null // active quiz session
   };
   let answerSavePromise = Promise.resolve();
   let sessionSavePromise = Promise.resolve();
+  let storageWritePromise = Promise.resolve();
   let autoBackupTimer = null;
   let autoPushTimer = null;
   let essaySaveTimer = null;
@@ -447,6 +456,8 @@
       version: 1,
       exportedAt: new Date().toISOString(),
       subjects: state.subjects,
+      deletedQuizIds: state.deletedQuizIds,
+      deletedSubjectIds: state.deletedSubjectIds,
       wrongBank: state.subjects.flatMap((subject) =>
         (subject.wrongBank || []).map((item) => ({ ...item, subjectId: subject.id }))
       ),
@@ -476,13 +487,21 @@
   }
 
   function storageSet(values) {
-    return new Promise((resolve, reject) => {
+    let snapshot;
+    try {
+      snapshot = typeof structuredClone === "function"
+        ? structuredClone(values)
+        : JSON.parse(JSON.stringify(values));
+    } catch (error) {
+      return Promise.reject(error);
+    }
+    const write = () => new Promise((resolve, reject) => {
       if (!isExtension) {
         try {
-          Object.entries(values).forEach(([key, value]) => {
+          Object.entries(snapshot).forEach(([key, value]) => {
             window.localStorage.setItem(key, JSON.stringify(value));
           });
-          if (Object.prototype.hasOwnProperty.call(values, STORAGE_KEYS.SUBJECTS) && !applyingRemoteSync) {
+          if (hasSyncData(snapshot) && !applyingRemoteSync) {
             scheduleAutoPush();
           }
           resolve();
@@ -491,17 +510,28 @@
         }
         return;
       }
-      chrome.storage.local.set(values, () => {
+      chrome.storage.local.set(snapshot, () => {
         const error = chrome.runtime.lastError;
         if (error) reject(new Error(error.message));
         else {
-          if (Object.prototype.hasOwnProperty.call(values, STORAGE_KEYS.SUBJECTS) && !applyingRemoteSync) {
+          if (hasSyncData(snapshot) && !applyingRemoteSync) {
             scheduleAutoPush();
           }
           resolve();
         }
       });
     });
+    const pendingWrite = storageWritePromise.catch(() => {}).then(write);
+    storageWritePromise = pendingWrite;
+    return pendingWrite;
+  }
+
+  function hasSyncData(values) {
+    return [
+      STORAGE_KEYS.SUBJECTS,
+      STORAGE_KEYS.DELETED_QUIZ_IDS,
+      STORAGE_KEYS.DELETED_SUBJECT_IDS
+    ].some((key) => Object.prototype.hasOwnProperty.call(values, key));
   }
 
   function storageRemove(key) {
@@ -530,13 +560,24 @@
       STORAGE_KEYS.ACTIVE_SESSION,
       STORAGE_KEYS.AUTO_BACKUP,
       STORAGE_KEYS.GIST_ID,
-      STORAGE_KEYS.GITHUB_TOKEN
+      STORAGE_KEYS.GITHUB_TOKEN,
+      STORAGE_KEYS.DELETED_QUIZ_IDS,
+      STORAGE_KEYS.DELETED_SUBJECT_IDS,
+      STORAGE_KEYS.SYNC_DEVICE_ACKS
     ]);
     const storedSubjects = Array.isArray(data.subjects) ? data.subjects : [];
+    state.deletedQuizIds = syncMerge.normalizeTimestampMap(data[STORAGE_KEYS.DELETED_QUIZ_IDS]);
+    state.deletedSubjectIds = syncMerge.normalizeTimestampMap(data[STORAGE_KEYS.DELETED_SUBJECT_IDS]);
+    state.syncDeviceAcks = syncMerge.normalizeTimestampMap(data[STORAGE_KEYS.SYNC_DEVICE_ACKS]);
     const needsLectureMissedBackfill = storedSubjects.some((subject) =>
       !subject?.lectureMissed || typeof subject.lectureMissed !== "object" || Array.isArray(subject.lectureMissed)
     );
-    state.subjects = storedSubjects.map(normalizeSubject);
+    const normalizedSubjects = storedSubjects.map(normalizeSubject);
+    state.subjects = syncMerge.filterTombstonedData(
+      normalizedSubjects, state.deletedSubjectIds, state.deletedQuizIds
+    );
+    const needsTombstoneFilter = state.subjects.length !== normalizedSubjects.length ||
+      state.subjects.some((subject, index) => subject.quizzes.length !== normalizedSubjects[index]?.quizzes.length);
     state.pendingQuiz = data.pendingQuiz || null;
     state.autoBackupEnabled = data[STORAGE_KEYS.AUTO_BACKUP] !== false;
     state.gistId = typeof data[STORAGE_KEYS.GIST_ID] === "string" ? data[STORAGE_KEYS.GIST_ID] : "";
@@ -563,6 +604,11 @@
     if (needsLectureMissedBackfill) {
       await storageSet({ [STORAGE_KEYS.SUBJECTS]: state.subjects }).catch((error) => {
         console.error("Unable to save per-lecture missed-question migration:", error);
+      });
+    }
+    if (needsTombstoneFilter || needsLectureMissedBackfill) {
+      await saveState().catch((error) => {
+        console.error("Unable to apply saved deletion tombstones:", error);
       });
     }
   }
@@ -596,16 +642,7 @@
   }
 
   function mergeTimedItems(localItems, remoteItems, getKey) {
-    const items = new Map();
-    for (const item of [...localItems, ...remoteItems]) {
-      const key = getKey(item);
-      if (!key) continue;
-      const previous = items.get(key);
-      if (!previous || getSafeTimestamp(item.updatedAt) > getSafeTimestamp(previous.updatedAt)) {
-        items.set(key, item);
-      }
-    }
-    return [...items.values()];
+    return syncMerge.mergeTimedItems(localItems, remoteItems, getKey);
   }
 
   function mergeTopicStats(localStats = {}, remoteStats = {}) {
@@ -621,17 +658,13 @@
     return merged;
   }
 
-  function mergeSubjectData(localSubject, remoteSubject) {
+  function mergeSubjectData(localSubject, remoteSubject, deletedQuizIds = {}) {
     const local = normalizeSubject(localSubject);
     const remote = normalizeSubject(remoteSubject);
     const latest = getSafeTimestamp(remote.updatedAt) > getSafeTimestamp(local.updatedAt) ? remote : local;
     const earlier = latest === local ? remote : local;
     const base = { ...earlier, ...latest };
-    const quizzes = mergeTimedItems(
-      local.quizzes,
-      remote.quizzes,
-      (quiz) => quiz.id ? `id:${quiz.id}` : `fallback:${String(quiz.title || "").toLowerCase()}:${quiz.createdAt}`
-    );
+    const quizzes = syncMerge.mergeQuizItems(local.quizzes, remote.quizzes, deletedQuizIds);
     const wrongBank = mergeTimedItems(
       local.wrongBank,
       remote.wrongBank,
@@ -652,11 +685,15 @@
   }
 
   function mergeQuizData(local, remote) {
+    const deletedQuizIds = syncMerge.mergeTimestampMaps(local?.deletedQuizIds, remote?.deletedQuizIds);
+    const deletedSubjectIds = syncMerge.mergeTimestampMaps(local?.deletedSubjectIds, remote?.deletedSubjectIds);
+    const deviceAcks = syncMerge.mergeTimestampMaps(local?.deviceAcks, remote?.deviceAcks);
     const subjects = [];
     const candidates = [
       ...(Array.isArray(local?.subjects) ? local.subjects : []),
       ...(Array.isArray(remote?.subjects) ? remote.subjects : [])
-    ];
+    ].filter((subject) => subject &&
+      !Object.prototype.hasOwnProperty.call(deletedSubjectIds, String(subject.id || "")));
     for (const rawSubject of candidates) {
       const subject = normalizeSubject(rawSubject);
       const name = String(subject.name || "").trim().toLowerCase();
@@ -665,16 +702,23 @@
         (name && String(existing.name || "").trim().toLowerCase() === name)
       );
       if (index === -1) subjects.push(subject);
-      else subjects[index] = mergeSubjectData(subjects[index], subject);
+      else subjects[index] = mergeSubjectData(subjects[index], subject, deletedQuizIds);
     }
     return {
       version: Math.max(Number(local?.version) || 1, Number(remote?.version) || 1),
-      subjects
+      deletedQuizIds,
+      deletedSubjectIds,
+      deviceAcks,
+      subjects: syncMerge.filterTombstonedData(subjects, deletedSubjectIds, deletedQuizIds)
     };
   }
 
   function canonicalCloudData(data) {
-    const subjects = (Array.isArray(data?.subjects) ? data.subjects : [])
+    const deletedQuizIds = syncMerge.normalizeTimestampMap(data?.deletedQuizIds);
+    const deletedSubjectIds = syncMerge.normalizeTimestampMap(data?.deletedSubjectIds);
+    const subjects = syncMerge.filterTombstonedData(
+      Array.isArray(data?.subjects) ? data.subjects : [], deletedSubjectIds, deletedQuizIds
+    )
       .map(normalizeSubject)
       .sort((a, b) => String(a.id || a.name).localeCompare(String(b.id || b.name)))
       .map((subject) => ({
@@ -683,7 +727,14 @@
         wrongBank: [...subject.wrongBank].sort((a, b) => getWrongBankQuestionId(a).localeCompare(getWrongBankQuestionId(b))),
         topicStats: Object.fromEntries(Object.entries(subject.topicStats || {}).sort(([a], [b]) => a.localeCompare(b)))
       }));
-    return { version: Number(data?.version) || 1, subjects };
+    return {
+      version: Number(data?.version) || 1,
+      subjects,
+      deletedQuizIds: Object.fromEntries(Object.entries(deletedQuizIds).sort(([a], [b]) => a.localeCompare(b))),
+      deletedSubjectIds: Object.fromEntries(Object.entries(deletedSubjectIds).sort(([a], [b]) => a.localeCompare(b))),
+      deviceAcks: Object.fromEntries(Object.entries(syncMerge.normalizeTimestampMap(data?.deviceAcks))
+        .sort(([a], [b]) => a.localeCompare(b)))
+    };
   }
 
   function stableStringify(value) {
@@ -755,24 +806,71 @@
           remoteData = JSON.parse(await rawResponse.text());
         }
 
-        const localData = { version: 1, subjects: state.subjects };
+        if (!state.syncClientId) {
+          const sessionKey = "quizforgeSyncClientId";
+          try {
+            state.syncClientId = sessionStorage.getItem(sessionKey) || generateId("client");
+            sessionStorage.setItem(sessionKey, state.syncClientId);
+          } catch {
+            state.syncClientId = generateId("client");
+          }
+        }
+        const syncTime = Date.now();
+        state.syncDeviceAcks = syncMerge.mergeTimestampMaps(state.syncDeviceAcks, {
+          [state.syncClientId]: syncTime
+        });
+        const localData = {
+          version: 1,
+          subjects: state.subjects,
+          deletedQuizIds: state.deletedQuizIds,
+          deletedSubjectIds: state.deletedSubjectIds,
+          deviceAcks: state.syncDeviceAcks
+        };
         const mergedData = mergeQuizData(localData, remoteData);
+        mergedData.deletedQuizIds = syncMerge.pruneAcknowledgedTombstones(
+          mergedData.deletedQuizIds, mergedData.deviceAcks, syncTime
+        );
+        mergedData.deletedSubjectIds = syncMerge.pruneAcknowledgedTombstones(
+          mergedData.deletedSubjectIds, mergedData.deviceAcks, syncTime
+        );
         const localString = stableStringify(canonicalCloudData(localData));
         const mergedString = stableStringify(canonicalCloudData(mergedData));
         const remoteString = stableStringify(canonicalCloudData(remoteData));
         if (mergedString !== localString) {
-          const previousSubjects = state.subjects;
+          const previousState = {
+            subjects: state.subjects,
+            deletedQuizIds: state.deletedQuizIds,
+            deletedSubjectIds: state.deletedSubjectIds,
+            syncDeviceAcks: state.syncDeviceAcks
+          };
           state.subjects = mergedData.subjects;
+          state.deletedQuizIds = mergedData.deletedQuizIds;
+          state.deletedSubjectIds = mergedData.deletedSubjectIds;
+          state.syncDeviceAcks = mergedData.deviceAcks;
           applyingRemoteSync = true;
           try {
-            await storageSet({ [STORAGE_KEYS.SUBJECTS]: state.subjects });
+            await saveState();
           } catch (error) {
-            state.subjects = previousSubjects;
+            Object.assign(state, previousState);
             throw error;
           } finally {
             applyingRemoteSync = false;
           }
           rerenderCurrentDataView();
+        } else {
+          state.deletedQuizIds = mergedData.deletedQuizIds;
+          state.deletedSubjectIds = mergedData.deletedSubjectIds;
+          state.syncDeviceAcks = mergedData.deviceAcks;
+          applyingRemoteSync = true;
+          try {
+            await storageSet({
+              [STORAGE_KEYS.DELETED_QUIZ_IDS]: state.deletedQuizIds,
+              [STORAGE_KEYS.DELETED_SUBJECT_IDS]: state.deletedSubjectIds,
+              [STORAGE_KEYS.SYNC_DEVICE_ACKS]: state.syncDeviceAcks
+            });
+          } finally {
+            applyingRemoteSync = false;
+          }
         }
         if (mergedString !== remoteString) await pushCloudData(mergedData, gistId, githubToken);
         lastSyncAt = Date.now();
@@ -831,8 +929,25 @@
     else if (!views.player.classList.contains("hidden")) renderPlayer();
   }
 
+  function saveState() {
+    return storageSet({
+      [STORAGE_KEYS.SUBJECTS]: state.subjects,
+      [STORAGE_KEYS.DELETED_QUIZ_IDS]: state.deletedQuizIds,
+      [STORAGE_KEYS.DELETED_SUBJECT_IDS]: state.deletedSubjectIds,
+      [STORAGE_KEYS.SYNC_DEVICE_ACKS]: state.syncDeviceAcks
+    });
+  }
+
   function saveSubjects() {
-    return storageSet({ [STORAGE_KEYS.SUBJECTS]: state.subjects });
+    return saveState();
+  }
+
+  function syncAfterDeletion() {
+    if (autoPushTimer) {
+      clearTimeout(autoPushTimer);
+      autoPushTimer = null;
+    }
+    syncNow();
   }
 
   function clearPendingQuiz() {
@@ -860,6 +975,8 @@
   function persistAnswerState() {
     answerSavePromise = storageSet({
       [STORAGE_KEYS.SUBJECTS]: state.subjects,
+      [STORAGE_KEYS.DELETED_QUIZ_IDS]: state.deletedQuizIds,
+      [STORAGE_KEYS.DELETED_SUBJECT_IDS]: state.deletedSubjectIds,
       [STORAGE_KEYS.ACTIVE_SESSION]: state.session
     });
     sessionSavePromise = answerSavePromise;
@@ -1126,11 +1243,32 @@
       delBtn.className = "btn btn-danger-outline btn-sm";
       setupTwoTapDelete(delBtn, "Delete", "Tap again to delete", async () => {
         const removedWrongBank = (subj.wrongBank || []).length > 0;
+        const deletedAt = Date.now();
+        const previousState = {
+          subjects: state.subjects,
+          deletedQuizIds: state.deletedQuizIds,
+          deletedSubjectIds: state.deletedSubjectIds
+        };
+        state.deletedSubjectIds = { ...state.deletedSubjectIds, [subj.id]: deletedAt };
+        for (const quiz of subj.quizzes || []) {
+          state.deletedQuizIds = {
+            ...state.deletedQuizIds,
+            [getQuizStorageId(quiz)]: deletedAt
+          };
+        }
         state.subjects = state.subjects.filter((s) => s.id !== subj.id);
-        await saveSubjects();
+        try {
+          await saveState();
+        } catch (error) {
+          Object.assign(state, previousState);
+          renderHome();
+          showToast(`Unable to delete subject: ${error.message}`);
+          return;
+        }
         if (removedWrongBank) triggerAutoBackup();
         renderHome();
         showToast(`Deleted "${subj.name}".`);
+        syncAfterDeletion();
       });
 
       footer.append(openBtn, delBtn);
@@ -1382,11 +1520,32 @@
       delBtn.type = "button";
       delBtn.className = "btn btn-danger-outline btn-sm";
       setupTwoTapDelete(delBtn, "Delete", "Confirm?", async () => {
-        subj.quizzes = subj.quizzes.filter((q) => q !== quiz);
-        touchSubject(subj);
-        await saveSubjects();
+        const quizId = getQuizStorageId(quiz);
+        const deletedAt = Date.now();
+        const previousState = {
+          subjects: state.subjects,
+          deletedQuizIds: state.deletedQuizIds,
+          deletedSubjectIds: state.deletedSubjectIds
+        };
+        state.deletedQuizIds = { ...state.deletedQuizIds, [quizId]: deletedAt };
+        state.subjects = state.subjects.map((subject) => subject.id === subj.id
+          ? {
+            ...subject,
+            quizzes: subject.quizzes.filter((item) => getQuizStorageId(item) !== quizId),
+            updatedAt: deletedAt
+          }
+          : subject);
+        try {
+          await saveState();
+        } catch (error) {
+          Object.assign(state, previousState);
+          renderSubject();
+          showToast(`Unable to delete quiz: ${error.message}`);
+          return;
+        }
         renderSubject();
         showToast(`Deleted "${quiz.title}".`);
+        syncAfterDeletion();
       });
 
       actions.append(startBtn);
@@ -2772,7 +2931,11 @@ ${JSON.stringify(selected, null, 2)}`;
           }
         }
 
-        state.subjects = state.subjects.map(normalizeSubject);
+        state.deletedQuizIds = syncMerge.mergeTimestampMaps(state.deletedQuizIds, data.deletedQuizIds);
+        state.deletedSubjectIds = syncMerge.mergeTimestampMaps(state.deletedSubjectIds, data.deletedSubjectIds);
+        state.subjects = syncMerge.filterTombstonedData(
+          state.subjects.map(normalizeSubject), state.deletedSubjectIds, state.deletedQuizIds
+        );
         await saveSubjects();
         if (
           importedSession && Array.isArray(importedSession.questions) &&

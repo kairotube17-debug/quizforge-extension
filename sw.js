@@ -3,6 +3,7 @@ const APP_ASSETS = [
   "./quizforge.html",
   "./styles.css",
   "./quizforge.js",
+  "./sync-merge.js",
   "./parser.js",
   "./app.webmanifest",
   "./icons/icon-192.png",
