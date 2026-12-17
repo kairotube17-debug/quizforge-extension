@@ -1548,6 +1548,19 @@
       : "mcq";
   }
 
+  function getQuestionBadgeLabel(question) {
+    const kind = getQuestionKind(question);
+    const typeLabels = { mcq: "MCQ", tf: "True / False", essay: "Comparison" };
+    const duplicatePartLabels = {
+      mcq: new Set(["mcq", "multiplechoice"]),
+      tf: new Set(["tf", "truefalse"]),
+      essay: new Set(["essay", "comparison", "comparisons"])
+    };
+    const part = typeof question.part === "string" ? question.part.trim() : "";
+    const normalizedPart = part.toLowerCase().replace(/[^a-z]/g, "");
+    return part && !duplicatePartLabels[kind].has(normalizedPart) ? part : typeLabels[kind];
+  }
+
   function startQuizSession({
     subjectId,
     title,
@@ -1729,12 +1742,11 @@
       return pill;
     }));
     const activePill = els.questionMap.querySelector(".is-current");
-    activePill?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+    activePill?.scrollIntoView({ behavior: "smooth", block: "nearest" });
 
     // Question card
     const answered = current.selectedAnswer !== null;
-    els.questionTypeBadge.textContent =
-      current.type === "essay" ? "Comparison" : current.type === "tf" || current.options?.length === 2 ? "True / False" : "Multiple Choice";
+    els.questionTypeBadge.textContent = getQuestionBadgeLabel(current);
     const questionMeta = els.questionCard.querySelector(".question-meta");
     let masteryIndicator = questionMeta.querySelector(".lecture-mastery-pill");
     if (session.mode === "lecture-missed") {
@@ -1767,14 +1779,6 @@
       }
     } else {
       els.questionExplanation.classList.add("hidden");
-    }
-
-    questionMeta.querySelector(".part-heading-pill")?.remove();
-    if (current.part) {
-      const part = document.createElement("span");
-      part.className = "part-heading-pill";
-      part.textContent = current.part;
-      questionMeta.appendChild(part);
     }
 
     els.optionsContainer.innerHTML = "";
