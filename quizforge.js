@@ -1657,7 +1657,7 @@
     if (question.type === "essay") {
       return Boolean(String(question.answerText || "").trim()) || (question.tickedRows || []).some(Boolean);
     }
-    return question.selectedAnswer !== null;
+    return question.selectedAnswer !== null && question.selectedAnswer !== undefined;
   }
 
   function isQuestionCorrect(question) {
@@ -1670,14 +1670,15 @@
 
   function renderExplanationPanel(question) {
     const isEssay = question.type === "essay";
-    const answered = isEssay || question.selectedAnswer !== null;
+    const answered = question.selectedAnswer !== null && question.selectedAnswer !== undefined;
     const status = isEssay ? "Comparison" : question.isCorrect ? "Correct" : "Wrong";
-    els.explanationPanel.classList.toggle("is-placeholder", !answered);
+    els.explanationPanel.classList.toggle("is-placeholder", !isEssay && !answered);
     els.explanationBody.replaceChildren();
     els.explanationBody.classList.remove("is-muted");
     els.explanationStatus.className = "explanation-status";
-    els.explanationStatus.classList.toggle("hidden", !answered);
-    if (answered) {
+    const showStatus = isEssay || answered;
+    els.explanationStatus.classList.toggle("hidden", !showStatus);
+    if (showStatus) {
       els.explanationStatus.textContent = status;
       els.explanationStatus.classList.add(isEssay ? "is-comparison" : question.isCorrect ? "is-correct" : "is-wrong");
     } else {
@@ -1685,7 +1686,13 @@
     }
 
     const explanation = typeof question.e === "string" ? question.e.trim() : "";
-    if (explanation) {
+    if (isEssay && !question.modelShown) {
+      els.explanationBody.textContent = "Write your comparison, then reveal the model table to grade yourself.";
+      els.explanationBody.classList.add("is-muted");
+    } else if (!isEssay && !answered) {
+      els.explanationBody.textContent = "Select an answer to see the explanation.";
+      els.explanationBody.classList.add("is-muted");
+    } else if (explanation) {
       const match = explanation.match(/^\[(PAST|NEW)\]\s*(.*)$/);
       if (match) {
         const badge = document.createElement("span");
@@ -1699,14 +1706,16 @@
       els.explanationBody.textContent = "No explanation is available for this question.";
       els.explanationBody.classList.add("is-muted");
     } else {
-      els.explanationBody.textContent = isEssay
-        ? "Write your comparison, then reveal the model table to grade yourself."
-        : "Select an answer to see the explanation.";
+      els.explanationBody.textContent = "No explanation is available for this comparison.";
       els.explanationBody.classList.add("is-muted");
     }
 
-    const topic = typeof question.t === "string" && question.t.trim() && question.t !== "Untagged"
-      ? question.t.trim()
+    const rawTopic = typeof question.t === "string" ? question.t.trim() : "";
+    const topicAlreadyInExplanation = Boolean(explanation && rawTopic &&
+      explanation.toLowerCase().includes(rawTopic.toLowerCase()));
+    const canRevealDetails = isEssay ? Boolean(question.modelShown) : answered;
+    const topic = canRevealDetails && rawTopic && rawTopic !== "Untagged" && !topicAlreadyInExplanation
+      ? rawTopic
       : "";
     els.explanationTopic.classList.toggle("hidden", !topic);
     els.explanationTopic.textContent = topic ? `Topic: ${topic}` : "";
