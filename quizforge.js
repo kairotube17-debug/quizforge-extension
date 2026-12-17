@@ -7,6 +7,11 @@
   const isExtension = typeof chrome !== "undefined" && !!(chrome.storage && chrome.storage.local);
   const parseQuizJson = globalThis.QuizForgeParser.parseQuizJson;
   const syncMerge = globalThis.QuizForgeSyncMerge;
+
+  function stripTfPrefix(text) {
+    return String(text ?? "").replace(/^(?:true\s*(?:or|\/)\s*false|t\s*\/\s*f)\s*[:\-–—.]\s*/i, "");
+  }
+
   const STORAGE_KEYS = {
     SUBJECTS: "subjects",
     PENDING_QUIZ: "pendingQuiz",
@@ -1979,7 +1984,7 @@
     } else {
       masteryIndicator?.remove();
     }
-    els.questionText.textContent = current.q;
+    els.questionText.textContent = current.type === "tf" ? stripTfPrefix(current.q) : current.q;
     renderExplanationPanel(current);
 
     els.optionsContainer.innerHTML = "";

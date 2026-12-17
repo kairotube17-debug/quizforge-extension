@@ -1,6 +1,10 @@
 (() => {
   // Per-object recovery keeps one damaged item from rejecting the whole quiz.
 
+  function stripTfPrefix(text) {
+    return String(text ?? "").replace(/^(?:true\s*(?:or|\/)\s*false|t\s*\/\s*f)\s*[:\-–—.]\s*/i, "");
+  }
+
   function repairJson(text) {
     let out = "";
     let inString = false;
@@ -151,7 +155,7 @@
       options[0] = correct === "True" ? "True" : "False";
     }
 
-    const question = { type, q, o: options };
+    const question = { type, q: type === "tf" ? stripTfPrefix(q) : q, o: options };
     if (typeof item.e === "string" && item.e.trim()) question.e = item.e.trim();
     if (typeof item.t === "string" && item.t.trim()) question.t = item.t.trim();
     if (typeof item.part === "string" && item.part.trim()) question.part = item.part.trim();
