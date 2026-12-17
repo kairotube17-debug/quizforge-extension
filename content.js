@@ -382,95 +382,6 @@ SELF-CHECK BEFORE OUTPUT
     });
   }
 
-  function ensureThinkingLevelExtraHigh() {
-    return new Promise((resolve) => {
-      try {
-        const settingsPanel = Array.from(document.querySelectorAll(
-          'ms-run-settings, aside, [role="dialog"], [role="complementary"]'
-        )).find((panel) => panel && panel.getClientRects().length > 0);
-        const panels = settingsPanel ? [settingsPanel, document] : [document];
-        let label = null;
-
-        for (const root of panels) {
-          label = Array.from(root.querySelectorAll("label, span, div, button, p, mat-label"))
-            .find((node) => {
-              if (!node || !node.getClientRects().length) return false;
-              const text = (node.textContent || "").trim();
-              return /^thinking\s*level$/i.test(text) && !node.querySelector("label, mat-label, mat-select, [role='combobox']");
-            });
-          if (label) break;
-        }
-
-        if (!label) return resolve({ ok: false, reason: "not-found" });
-
-        let trigger = null;
-        let container = label.parentElement;
-        for (let depth = 0; container && depth < 5 && !trigger; depth++, container = container.parentElement) {
-          trigger = container.querySelector('mat-select, [role="combobox"], [aria-haspopup="listbox"], button') || null;
-          if (trigger && trigger.closest('mat-toolbar, header, nav')) trigger = null;
-        }
-        if (!trigger) return resolve({ ok: false, reason: "not-found" });
-
-        const visibleText = (trigger.textContent || trigger.getAttribute("aria-label") || "").trim();
-        if (/\bextra\s*high\b|\bxhigh\b/i.test(visibleText)) {
-          return resolve({ ok: true, alreadySet: true });
-        }
-
-        trigger.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
-
-        let observer = null;
-        let timeoutId = null;
-        let settled = false;
-
-        const closeOverlay = () => {
-          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true }));
-          const backdrop = document.querySelector(".cdk-overlay-backdrop");
-          if (backdrop) backdrop.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
-        };
-
-        const finish = (result) => {
-          if (settled) return;
-          settled = true;
-          if (observer) observer.disconnect();
-          if (timeoutId) clearTimeout(timeoutId);
-          resolve(result);
-        };
-
-        const inspectOptions = () => {
-          if (settled) return;
-          const overlay = document.querySelector(".cdk-overlay-container") || document;
-          const options = Array.from(overlay.querySelectorAll('mat-option, [role="option"]'))
-            .filter((option) => option.getClientRects().length > 0);
-          if (!options.length) return;
-
-          const extra = options.find((option) => /\bextra\s*high\b|\bxhigh\b/i.test((option.textContent || "").trim())) ||
-            options.find((option) => /^extra$/i.test((option.textContent || "").trim()));
-          if (extra) {
-            extra.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
-            finish({ ok: true });
-          } else {
-            closeOverlay();
-            finish({ ok: false, reason: "unavailable" });
-          }
-        };
-
-        const target = document.querySelector(".cdk-overlay-container") || document.body;
-        observer = new MutationObserver(inspectOptions);
-        observer.observe(target, { childList: true, subtree: true, characterData: true });
-        timeoutId = setTimeout(() => {
-          inspectOptions();
-          if (!settled) {
-            closeOverlay();
-            finish({ ok: false, reason: "unavailable" });
-          }
-        }, 800);
-        inspectOptions();
-      } catch {
-        resolve({ ok: false, reason: "not-found" });
-      }
-    });
-  }
-
   function isElementVisible(el) {
     if (!el || el.disabled) return false;
     if (el.closest(`#${TOOLBAR_ID}`)) return false;
@@ -578,18 +489,14 @@ SELF-CHECK BEFORE OUTPUT
             <input id="qf-ob-add-comparison" type="checkbox" />
             <span>Add 1 comparison</span>
           </label>
-          <div class="qf-tb-row">
+          <div class="qf-run-row">
             <label for="qf-run-number">Run Number</label>
-            <span class="qf-run-actions">
+            <div class="qf-run-actions">
               <input id="qf-run-number" class="qf-tb-input" type="text" inputmode="numeric" />
               <button type="button" id="qf-run-shuffle" class="qf-tb-mini-btn">Shuffle</button>
-            </span>
+            </div>
           </div>
         </div>
-        <label class="qf-tb-check-label" id="qf-extra-high-wrap">
-          <input id="qf-extra-high" type="checkbox" checked />
-          <span>Extra high</span>
-        </label>
         <button type="button" id="qf-insert-btn" class="qf-tb-btn">Insert Quiz Prompt</button>
         <button type="button" id="qf-open-last-btn" class="qf-tb-btn qf-tb-btn-secondary">Open Last Quiz</button>
         <div id="qf-tb-status" class="qf-tb-status" role="status" aria-live="polite"></div>
@@ -608,7 +515,6 @@ SELF-CHECK BEFORE OUTPUT
     const obAddComparison = toolbar.querySelector("#qf-ob-add-comparison");
     const runNumberInput = toolbar.querySelector("#qf-run-number");
     const runShuffle = toolbar.querySelector("#qf-run-shuffle");
-    const extraHighToggle = toolbar.querySelector("#qf-extra-high");
     const insertBtn = toolbar.querySelector("#qf-insert-btn");
     const openLastBtn = toolbar.querySelector("#qf-open-last-btn");
     const statusEl = toolbar.querySelector("#qf-tb-status");
@@ -665,7 +571,7 @@ SELF-CHECK BEFORE OUTPUT
       setToolbarElementVisible(obAddWrap, isOral && obMode.value === "single");
 
       if (obWrap) {
-        const runRow = obWrap.querySelector(".qf-tb-row");
+        const runRow = obWrap.querySelector(".qf-run-row");
         setToolbarElementVisible(runRow, isOral);
       }
     }
@@ -688,16 +594,6 @@ SELF-CHECK BEFORE OUTPUT
     runNumberInput.addEventListener("change", () => {
       runNumberInput.value = String(runNumberInput.value.trim()).replace(/\D/g, "") || randomRunNumber();
       chrome?.storage?.local?.set?.({ oralBiologyRunNumber: runNumberInput.value });
-    });
-
-    extraHighToggle.checked = true;
-    if (chrome?.storage?.local) {
-      chrome.storage.local.get(["qfAutoExtraHigh"], (data) => {
-        if (typeof data.qfAutoExtraHigh === "boolean") extraHighToggle.checked = data.qfAutoExtraHigh;
-      });
-    }
-    extraHighToggle.addEventListener("change", () => {
-      chrome?.storage?.local?.set?.({ qfAutoExtraHigh: extraHighToggle.checked });
     });
 
     insertBtn.addEventListener("click", () => {
@@ -728,13 +624,6 @@ SELF-CHECK BEFORE OUTPUT
       const ok = insertTextIntoElement(target, promptText);
       if (ok) {
         setStatus(`Inserted ${n}-question ${isOralBiologySubject(selectedSubject) ? "Oral Biology " : ""}prompt${includeTF && !isOralBiologySubject(selectedSubject) ? " (with T/F)" : ""}.`, "qf-ok");
-        if (extraHighToggle.checked) {
-          Promise.resolve().then(() => ensureThinkingLevelExtraHigh()).then((result) => {
-            if (result?.ok) setStatus(result.alreadySet ? "Thinking: Extra high already set" : "Thinking: Extra high", "qf-ok");
-            else if (result?.reason === "unavailable") setStatus("Extra high unavailable for this model", "qf-err");
-            else setStatus("Thinking: Run settings not found", "qf-err");
-          }).catch(() => setStatus("Thinking: Run settings not found", "qf-err"));
-        }
       } else {
         setStatus("Unable to insert into prompt box.", "qf-err");
       }

@@ -139,22 +139,45 @@
   box-sizing: border-box;
   padding-right: 28px;
 }
+#quizforge-toolbar .qf-run-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+#quizforge-toolbar .qf-run-row > label {
+  display: block;
+  width: 100%;
+  color: #ffffff;
+  font-size: 12px;
+  white-space: nowrap;
+}
 #quizforge-toolbar .qf-run-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 #quizforge-toolbar #qf-run-number {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
-  width: auto;
+  width: 0;
+  box-sizing: border-box;
+  text-align: center;
 }
 #quizforge-toolbar #qf-run-shuffle,
 .qf-tb-mini-btn {
+  height: 36px;
   min-height: 36px;
   flex: 0 0 auto;
-  padding: 6px 9px;
+  width: auto;
+  white-space: nowrap;
+  box-sizing: border-box;
+  padding: 0 12px;
   border: 1px solid #2e323b;
   border-radius: 8px;
   background: #24272e;
