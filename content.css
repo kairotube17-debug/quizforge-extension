@@ -206,6 +206,12 @@
   transition: background-color 120ms ease, opacity 120ms ease;
 }
 .qf-tb-btn { width: 100%; padding: 9px 12px; }
+#quizforge-toolbar #qf-new-variant-btn {
+  width: 100%;
+  min-height: 36px;
+  box-sizing: border-box;
+  padding: 7px 12px;
+}
 .qf-tb-btn:hover,
 .qf-launch-btn:hover { background: #28a8ff; }
 .qf-tb-btn:disabled,

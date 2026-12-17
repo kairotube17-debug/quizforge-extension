@@ -9,6 +9,7 @@
   window.__quizForgeInjected = true;
 
   const TOOLBAR_ID = "quizforge-toolbar";
+  const NEW_VARIANT_PROMPT = "Generate a NEW variant quiz from the same attached PDF following the exact same rules, counts, difficulty, traps, and raw JSON format from your first instructions. Do NOT repeat any question or exact tested fact from the previous quiz above. If the lecture runs short of completely unused facts, test remaining details, flip different elements for T/F, or build new clinical angles. Output ONLY the raw JSON array in one code block.";
   const { parseQuizJsonWithDiagnostic } = globalThis.QuizForgeParser;
   const SUBJECTS_STORAGE_KEY = "subjects";
   const SELECTED_SUBJECT_STORAGE_KEY = "lastSelectedSubjectId";
@@ -451,6 +452,11 @@ SELF-CHECK BEFORE OUTPUT
     return false;
   }
 
+  function insertPromptIntoComposer(text) {
+    const target = findPromptInput();
+    return target ? insertTextIntoElement(target, text) : null;
+  }
+
   function injectToolbar() {
     if (document.getElementById(TOOLBAR_ID)) return;
 
@@ -501,6 +507,7 @@ SELF-CHECK BEFORE OUTPUT
           </div>
         </div>
         <button type="button" id="qf-insert-btn" class="qf-tb-btn">Insert Quiz Prompt</button>
+        <button type="button" id="qf-new-variant-btn" class="qf-tb-btn qf-tb-btn-secondary">New Variant</button>
         <button type="button" id="qf-open-last-btn" class="qf-tb-btn qf-tb-btn-secondary">Open Last Quiz</button>
         <div id="qf-tb-status" class="qf-tb-status" role="status" aria-live="polite"></div>
       </div>
@@ -519,6 +526,7 @@ SELF-CHECK BEFORE OUTPUT
     const runNumberInput = toolbar.querySelector("#qf-run-number");
     const runShuffle = toolbar.querySelector("#qf-run-shuffle");
     const insertBtn = toolbar.querySelector("#qf-insert-btn");
+    const newVariantBtn = toolbar.querySelector("#qf-new-variant-btn");
     const openLastBtn = toolbar.querySelector("#qf-open-last-btn");
     const statusEl = toolbar.querySelector("#qf-tb-status");
 
@@ -618,17 +626,34 @@ SELF-CHECK BEFORE OUTPUT
         promptText = buildQuizPrompt(n, includeTF);
       }
 
-      const target = findPromptInput();
-      if (!target) {
+      const ok = insertPromptIntoComposer(promptText);
+      if (ok === null) {
         setStatus("Prompt box not found. Click the chat input first.", "qf-err");
         return;
       }
 
-      const ok = insertTextIntoElement(target, promptText);
       if (ok) {
         setStatus(`Inserted ${n}-question ${isOralBiologySubject(selectedSubject) ? "Oral Biology " : ""}prompt${includeTF && !isOralBiologySubject(selectedSubject) ? " (with T/F)" : ""}.`, "qf-ok");
       } else {
         setStatus("Unable to insert into prompt box.", "qf-err");
+      }
+    });
+
+    newVariantBtn.addEventListener("click", () => {
+      try {
+        const ok = insertPromptIntoComposer(NEW_VARIANT_PROMPT);
+        if (ok) {
+          setStatus("New Variant prompt inserted.", "qf-ok");
+        } else if (ok === null) {
+          setStatus("Prompt box not found. Click the chat input first.", "qf-err");
+        } else {
+          setStatus("Unable to insert into prompt box.", "qf-err");
+        }
+      } catch (error) {
+        if (!isContextInvalidated(error)) {
+          console.error("Unable to insert the New Variant prompt:", error);
+        }
+        setStatus(isContextInvalidated(error) ? "Extension updated. Refresh this tab and try again." : "Unable to insert into prompt box.", "qf-err");
       }
     });
 
