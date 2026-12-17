@@ -1,10 +1,13 @@
 /* Floating controls & inline launch button injected into Google AI Studio */
+#quizforge-toolbar .qf-hidden { display: none !important; }
+
 #quizforge-toolbar {
   position: fixed;
   top: 72px;
   right: 20px;
   z-index: 2147483640;
-  width: 290px;
+  width: 280px;
+  box-sizing: border-box;
   overflow: hidden;
   border: 1px solid #2e323b;
   border-radius: 16px;
@@ -113,6 +116,53 @@
   cursor: pointer;
   user-select: none;
 }
+#quizforge-toolbar .qf-ob-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+#quizforge-toolbar .qf-ob-controls > label[for="qf-ob-mode"] {
+  display: block;
+  width: 100%;
+  margin-bottom: -2px;
+  color: #ffffff;
+  font-size: 12px;
+}
+#quizforge-toolbar #qf-ob-mode {
+  display: block;
+  width: 100% !important;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding-right: 28px;
+}
+#quizforge-toolbar .qf-run-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+#quizforge-toolbar #qf-run-number {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+}
+#quizforge-toolbar #qf-run-shuffle,
+.qf-tb-mini-btn {
+  min-height: 36px;
+  flex: 0 0 auto;
+  padding: 6px 9px;
+  border: 1px solid #2e323b;
+  border-radius: 8px;
+  background: #24272e;
+  color: #ffffff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
 .qf-tb-check-label input[type="checkbox"] {
   width: 15px;
   height: 15px;

@@ -570,8 +570,8 @@ SELF-CHECK BEFORE OUTPUT
         <div id="qf-ob-mode-wrap" class="qf-ob-controls hidden">
           <label for="qf-ob-mode">Oral Biology Mode</label>
           <select id="qf-ob-mode" class="qf-tb-select">
-            <option value="single">Single Lecture (30: 20 MCQ + 10 T/F)</option>
-            <option value="chapter">Full Chapter (50 + 2 Comparisons)</option>
+            <option value="single">Single Lecture (20 MCQ + 10 T/F)</option>
+            <option value="chapter">Full Chapter (50 + 2 Comp.)</option>
             <option value="final">Mock Final Exam (40 Marks)</option>
           </select>
           <label id="qf-ob-add-wrap" class="qf-tb-check-label">
@@ -643,27 +643,42 @@ SELF-CHECK BEFORE OUTPUT
       chrome.storage.local.get(["oralBiologyMode", "oralBiologyRunNumber"], (data) => {
         if (data.oralBiologyMode) obMode.value = data.oralBiologyMode;
         if (/^\d+$/.test(String(data.oralBiologyRunNumber || ""))) runNumberInput.value = String(data.oralBiologyRunNumber);
+        syncSubjectVisibility();
       });
     }
 
-    function syncOralControls() {
+    function setToolbarElementVisible(el, visible) {
+      if (!el) return;
+      el.classList.toggle("qf-hidden", !visible);
+      el.hidden = !visible;
+    }
+
+    function syncSubjectVisibility() {
       const selectedSubject = savedSubjects.find((subject) => subject.id === selectedSubjectId);
       const isOral = isOralBiologySubject(selectedSubject);
-      obWrap.classList.toggle("hidden", !isOral);
-      toolbar.querySelector(".qf-tb-generic-count")?.classList.toggle("hidden", isOral);
-      toolbar.querySelector(".qf-tb-generic-tf")?.classList.toggle("hidden", isOral);
-      obAddWrap.classList.toggle("hidden", obMode.value !== "single");
+      const genericCount = toolbar.querySelector(".qf-tb-generic-count");
+      const genericTf = toolbar.querySelector(".qf-tb-generic-tf");
+
+      setToolbarElementVisible(genericCount, !isOral);
+      setToolbarElementVisible(genericTf, !isOral);
+      setToolbarElementVisible(obWrap, isOral);
+      setToolbarElementVisible(obAddWrap, isOral && obMode.value === "single");
+
+      if (obWrap) {
+        const runRow = obWrap.querySelector(".qf-tb-row");
+        setToolbarElementVisible(runRow, isOral);
+      }
     }
-    syncOralControls();
+    syncSubjectVisibility();
 
     subjectSelect.addEventListener("change", () => {
       selectedSubjectId = subjectSelect.value;
       setCountForSubject(selectedSubjectId);
       saveSelectedSubject(selectedSubjectId);
-      syncOralControls();
+      syncSubjectVisibility();
     });
     obMode.addEventListener("change", () => {
-      obAddWrap.classList.toggle("hidden", obMode.value !== "single");
+      syncSubjectVisibility();
       chrome?.storage?.local?.set?.({ oralBiologyMode: obMode.value });
     });
     runShuffle.addEventListener("click", () => {
