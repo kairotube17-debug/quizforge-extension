@@ -157,15 +157,22 @@
           </div>
           <h3 id="question-text" class="question-text"></h3>
           <div id="options-container" class="options-container"></div>
-          <div id="question-explanation" class="question-explanation hidden" role="note" aria-live="polite"></div>
         </div>
+      </div>
 
-        <p class="key-hint">Answer with A–F or 1–6. Enter or → goes next, ← goes back.</p>
-
-        <div class="player-nav">
-          <button type="button" id="prev-question-btn" class="btn btn-ghost">← Back</button>
-          <button type="button" id="next-question-btn" class="btn btn-primary">Next →</button>
+      <aside id="explanation-panel" class="explanation-panel glass-card" aria-labelledby="explanation-panel-title">
+        <div class="explanation-panel-header">
+          <span id="explanation-panel-title" class="explanation-panel-title">EXPLANATION</span>
+          <span id="explanation-status" class="explanation-status hidden"></span>
         </div>
+        <div class="explanation-divider" aria-hidden="true"></div>
+        <div id="explanation-body" class="explanation-body" role="note" aria-live="polite"></div>
+        <div id="explanation-topic" class="explanation-topic hidden"></div>
+      </aside>
+
+      <div class="player-nav">
+        <button type="button" id="prev-question-btn" class="btn btn-ghost">← Back</button>
+        <button type="button" id="next-question-btn" class="btn btn-primary">Next →</button>
       </div>
     </section>
 

@@ -85,7 +85,10 @@
     questionTypeBadge: document.getElementById("question-type-badge"),
     questionText: document.getElementById("question-text"),
     optionsContainer: document.getElementById("options-container"),
-    questionExplanation: document.getElementById("question-explanation"),
+    explanationPanel: document.getElementById("explanation-panel"),
+    explanationStatus: document.getElementById("explanation-status"),
+    explanationBody: document.getElementById("explanation-body"),
+    explanationTopic: document.getElementById("explanation-topic"),
     prevQuestionBtn: document.getElementById("prev-question-btn"),
     nextQuestionBtn: document.getElementById("next-question-btn"),
 
@@ -1665,6 +1668,50 @@
     return Boolean(question.isCorrect);
   }
 
+  function renderExplanationPanel(question) {
+    const isEssay = question.type === "essay";
+    const answered = isEssay || question.selectedAnswer !== null;
+    const status = isEssay ? "Comparison" : question.isCorrect ? "Correct" : "Wrong";
+    els.explanationPanel.classList.toggle("is-placeholder", !answered);
+    els.explanationBody.replaceChildren();
+    els.explanationBody.classList.remove("is-muted");
+    els.explanationStatus.className = "explanation-status";
+    els.explanationStatus.classList.toggle("hidden", !answered);
+    if (answered) {
+      els.explanationStatus.textContent = status;
+      els.explanationStatus.classList.add(isEssay ? "is-comparison" : question.isCorrect ? "is-correct" : "is-wrong");
+    } else {
+      els.explanationStatus.textContent = "";
+    }
+
+    const explanation = typeof question.e === "string" ? question.e.trim() : "";
+    if (explanation) {
+      const match = explanation.match(/^\[(PAST|NEW)\]\s*(.*)$/);
+      if (match) {
+        const badge = document.createElement("span");
+        badge.className = `explanation-badge ${match[1].toLowerCase()}`;
+        badge.textContent = `[${match[1]}]`;
+        els.explanationBody.append(badge, document.createTextNode(match[2]));
+      } else {
+        els.explanationBody.textContent = explanation;
+      }
+    } else if (!isEssay && answered) {
+      els.explanationBody.textContent = "No explanation is available for this question.";
+      els.explanationBody.classList.add("is-muted");
+    } else {
+      els.explanationBody.textContent = isEssay
+        ? "Write your comparison, then reveal the model table to grade yourself."
+        : "Select an answer to see the explanation.";
+      els.explanationBody.classList.add("is-muted");
+    }
+
+    const topic = typeof question.t === "string" && question.t.trim() && question.t !== "Untagged"
+      ? question.t.trim()
+      : "";
+    els.explanationTopic.classList.toggle("hidden", !topic);
+    els.explanationTopic.textContent = topic ? `Topic: ${topic}` : "";
+  }
+
   function syncSavedEssayDraft(session, question) {
     if (!session.quizId || !question.questionKey) return false;
     const subject = state.subjects.find((item) => item.id === session.subjectId);
@@ -1765,21 +1812,7 @@
       masteryIndicator?.remove();
     }
     els.questionText.textContent = current.q;
-    els.questionExplanation.replaceChildren();
-    if (answered && typeof current.e === "string" && current.e.trim()) {
-      els.questionExplanation.classList.remove("hidden");
-      const match = current.e.match(/^\[(PAST|NEW)\]\s*(.*)$/);
-      if (match) {
-        const badge = document.createElement("span");
-        badge.className = `explanation-badge ${match[1].toLowerCase()}`;
-        badge.textContent = `[${match[1]}]`;
-        els.questionExplanation.append(badge, document.createTextNode(match[2]));
-      } else {
-        els.questionExplanation.textContent = current.e;
-      }
-    } else {
-      els.questionExplanation.classList.add("hidden");
-    }
+    renderExplanationPanel(current);
 
     els.optionsContainer.innerHTML = "";
     const letters = ["A", "B", "C", "D", "E", "F"];
