@@ -16,6 +16,10 @@
   let selectedSubjectId = "";
   let setToolbarStatus = () => {};
 
+  function isContextInvalidated(error) {
+    return /Extension context invalidated/i.test(String(error && error.message || error));
+  }
+
   function storageSet(values) {
     return new Promise((resolve, reject) => {
       chrome.storage.local.set(values, () => {
@@ -29,7 +33,9 @@
   function saveSelectedSubject(subjectId) {
     if (subjectId) {
       storageSet({ [SELECTED_SUBJECT_STORAGE_KEY]: subjectId }).catch((error) => {
-        console.error("Unable to save selected QuizForge subject:", error);
+        if (!isContextInvalidated(error)) {
+          console.error("Unable to save selected QuizForge subject:", error);
+        }
       });
     }
   }
@@ -640,7 +646,9 @@ SELF-CHECK BEFORE OUTPUT
         await saveAndOpenQuiz(result.questions);
         setStatus(formatOpenStatus(result), "qf-ok");
       } catch (error) {
-        console.error("Unable to open the latest QuizForge quiz:", error);
+        if (!isContextInvalidated(error)) {
+          console.error("Unable to open the latest QuizForge quiz:", error);
+        }
         setStatus(formatLaunchError(error), "qf-err");
       } finally {
         openLastBtn.disabled = false;
@@ -798,7 +806,9 @@ SELF-CHECK BEFORE OUTPUT
         await saveAndOpenQuiz(result.questions);
         setToolbarStatus(formatOpenStatus(result), "qf-ok");
       } catch (error) {
-        console.error("Unable to save pending QuizForge quiz:", error);
+        if (!isContextInvalidated(error)) {
+          console.error("Unable to save pending QuizForge quiz:", error);
+        }
         setToolbarStatus(formatLaunchError(error), "qf-err");
       } finally {
         button.disabled = false;
