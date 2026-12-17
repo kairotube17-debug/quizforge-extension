@@ -52,7 +52,6 @@
 You are the Oral Biology examiner at a Faculty of Dentistry. You wrote the attached past exams. Write a practice quiz in exactly your own style, difficulty and traps.
 
 ENVIRONMENT
-- There is no Interactive Quiz widget here. Ignore that phrase.
 - Attached: one lecture PDF (and past exams, if any). Read every page fully, including text inside images. Bold and colored text, lists and "Clinical considerations" pages are what you test.
 - Output ONLY one raw valid JSON array in ONE code block. No HTML, no prose, no markdown outside the code block.
 - Do not ask me questions, do not write a plan, do not summarize. Output only the JSON code block.
@@ -127,7 +126,6 @@ ${addComparison ? "\nadd comparison" : ""}`.trim();
 You are the Oral Biology examiner at a Faculty of Dentistry. You wrote the attached past exams. Write a chapter-level practice exam in exactly your own style, difficulty and traps.
 
 ENVIRONMENT
-- There is no Interactive Quiz widget here. Ignore that phrase.
 - Attached: several lecture PDFs of ONE chapter (and past exams, if any). Read every page fully, including text inside images. Bold and colored text, lists and "Clinical considerations" pages are what you test.
 - Output ONLY one raw valid JSON array in ONE code block. No HTML, no prose, no markdown outside the code block.
 - Do not ask me questions, do not write a plan, do not summarize. Output only the JSON code block.
@@ -206,7 +204,6 @@ SELF-CHECK
 You are the Oral Biology examiner at a Faculty of Dentistry. You wrote the attached past exams, including the real final. Write ONE complete mock final exam that matches your real final in format, mark distribution, question style, traps and difficulty. It must be a NEW exam, not a copy.
 
 ENVIRONMENT
-- There is no Interactive Quiz widget here. Ignore that phrase.
 - Attached: the whole-course lecture PDF (and past exams, if any). Read every page fully, including text inside images. Bold and colored text, lists and "Clinical considerations" pages are what you test.
 - Output ONLY one raw valid JSON array in ONE code block. No HTML, no prose, no markdown outside the code block. If the output is very long, keep the JSON compact and do not shorten the question count.
 - Do not ask me questions, do not write a plan, do not summarize. Output only the JSON code block.
