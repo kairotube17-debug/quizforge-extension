@@ -358,15 +358,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .auto-backup-toggle input:checked + .auto-backup-switch::after { transform: translateX(17px); }
 .auto-backup-toggle input:focus-visible + .auto-backup-switch { outline: 2px solid var(--primary); outline-offset: 2px; }
 .divider { width: 100%; margin: 5px 0; border: 0; border-top: 1px solid var(--border); }
-.option-launch-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.launch-mode-btn.is-active, .launch-part-btn.is-active { border-color: var(--primary); background: var(--surface-raised); color: var(--text); }
-.launch-timer-input { width: 82px; min-height: 36px; }
-.timer-pill { margin-left: auto; padding: 5px 9px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-secondary); font-size: 12px; font-weight: 700; }
-.timer-pill.is-warning { border-color: rgba(245, 158, 11, 0.55); color: #f59e0b; }
-.timer-pill.is-danger { border-color: rgba(220, 38, 38, 0.65); color: #f87171; }
 .part-heading-pill { display: inline-flex; margin-bottom: 10px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-raised); color: var(--text-secondary); font-size: 11px; font-weight: 650; }
 .comparison-wrap { display: flex; flex-direction: column; gap: 12px; }
-.comparison-textarea { width: 100%; min-height: 110px; resize: vertical; padding: 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--input-bg); color: var(--text); }
+.comparison-textarea { width: 100%; min-height: 110px; resize: vertical; padding: 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--input-bg); color: var(--text); color-scheme: dark; }
 .comparison-table-scroll { max-width: 100%; overflow-x: auto; }
 .comparison-table { width: 100%; min-width: 520px; border-collapse: collapse; background: var(--input-bg); }
 .comparison-table th, .comparison-table td { padding: 10px 12px; border: 1px solid var(--border); text-align: left; vertical-align: middle; }

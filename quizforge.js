@@ -29,6 +29,7 @@
   let sessionSavePromise = Promise.resolve();
   let autoBackupTimer = null;
   let autoPushTimer = null;
+  let essaySaveTimer = null;
   let applyingRemoteSync = false;
   let syncPromise = null;
   let syncAgainRequested = false;
@@ -95,6 +96,7 @@
     resultsWrongCount: document.getElementById("results-wrong-count"),
     resultsSkippedCount: document.getElementById("results-skipped-count"),
     resultsBankNote: document.getElementById("results-bank-note"),
+    resultsPartBreakdown: document.getElementById("results-part-breakdown"),
     resultsRetryWrongBtn: document.getElementById("results-retry-wrong-btn"),
     missedSection: document.getElementById("missed-section"),
     missedList: document.getElementById("missed-list"),
@@ -134,6 +136,10 @@
   // Utilities
   function generateId(prefix) {
     return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  function getQuizStorageId(quiz) {
+    return quiz?.id || `quiz:${String(quiz?.title || "")}:${getSafeTimestamp(quiz?.createdAt)}`;
   }
 
   function getWrongBankQuestionId(item) {
@@ -542,6 +548,12 @@
       state.subjects.some((subject) => subject.id === activeSession.subjectId)
       ? activeSession
       : null;
+    if (state.session) {
+      if (state.session.mode === "normal" || state.session.mode === "exam") {
+        state.session.trackWrongAnswers = true;
+        state.session.mode = "practice";
+      }
+    }
     if (activeSession && !state.session) {
       storageRemove(STORAGE_KEYS.ACTIVE_SESSION).catch(() => {});
     }
@@ -1346,7 +1358,9 @@
           subjectId: subj.id,
           title: number === null ? quiz.title : `${lectureTitle} — Quiz ${number}`,
           rawQuestions: quiz.questions,
-          mode: "normal",
+          mode: "practice",
+          trackWrongAnswers: true,
+          quizId: getQuizStorageId(quiz),
           lectureKey,
           lectureTitle
         });
@@ -1518,24 +1532,32 @@
     });
   }
 
-  function isStructuredExam(questions) {
-    const items = Array.isArray(questions) ? questions : [];
-    const essays = items.filter((item) => item.type === "essay");
-    const parts = new Set(items.map((item) => item.part).filter((part) => typeof part === "string" && part.trim()));
-    return essays.length > 0 || parts.size > 1;
-  }
-
   function isMockFinal(questions) {
     const items = Array.isArray(questions) ? questions : [];
-    const essays = items.filter((item) => item.type === "essay");
-    const mcq = items.filter((item) => item.type === "mcq");
-    const tf = items.filter((item) => item.type === "tf");
-    return items.some((item) => /^Question Num [123]/.test(item.part || "")) ||
-      (essays.length >= 3 && mcq.length >= 40 && tf.length >= 20);
+    const essays = items.filter((item) => getQuestionKind(item) === "essay");
+    const mcq = items.filter((item) => getQuestionKind(item) === "mcq");
+    const tf = items.filter((item) => getQuestionKind(item) === "tf");
+    return essays.length >= 3 && mcq.length >= 40 && tf.length >= 20;
   }
 
-  function startQuizSession({ subjectId, title, rawQuestions, mode, lectureKey = null, lectureTitle = null }) {
-    const now = Date.now();
+  function getQuestionKind(item) {
+    if (item?.type === "essay") return "essay";
+    const options = Array.isArray(item?.o) ? item.o.map((value) => String(value).toLowerCase()) : [];
+    return item?.type === "tf" || (options.length === 2 && options.includes("true") && options.includes("false"))
+      ? "tf"
+      : "mcq";
+  }
+
+  function startQuizSession({
+    subjectId,
+    title,
+    rawQuestions,
+    mode = "practice",
+    trackWrongAnswers = false,
+    quizId = null,
+    lectureKey = null,
+    lectureTitle = null
+  }) {
     const preparedQuestions = mode === "retry"
       ? rawQuestions.map(normalizeWrongBankItem).filter((item) => item.o.length >= 2)
       : rawQuestions.map((item) => ({ ...item, t: getQuestionTopic(item.t) }));
@@ -1543,66 +1565,122 @@
       showToast("No valid questions are available to start this quiz.");
       return;
     }
-    const shuffledQuestions = (mode === "retry"
-      ? [
-          ...shuffleArray(preparedQuestions.filter((item) => item.dueAt <= now)),
-          ...shuffleArray(preparedQuestions.filter((item) => item.dueAt > now))
-        ]
-      : shuffleArray(preparedQuestions)
-    ).map((item) => {
-      if (item.type === "essay") {
+    const subject = state.subjects.find((item) => item.id === subjectId);
+    const savedQuiz = quizId
+      ? subject?.quizzes?.find((item) => getQuizStorageId(item) === quizId)
+      : null;
+    const savedEssayAnswers = savedQuiz?.essayAnswers || {};
+    const orderedQuestions = preparedQuestions
+      .map((item, sourceIndex) => ({ item, sourceIndex }))
+      .sort((a, b) => {
+        const order = { mcq: 0, tf: 1, essay: 2 };
+        return order[getQuestionKind(a.item)] - order[getQuestionKind(b.item)];
+      })
+      .map(({ item, sourceIndex }) => {
+        if (getQuestionKind(item) === "essay") {
+          const questionKey = `essay-${sourceIndex}`;
+          const savedDraft = savedEssayAnswers[questionKey];
+          return {
+            type: "essay",
+            q: item.q,
+            questionKey,
+            items: Array.isArray(item.items) ? item.items : ["Item A", "Item B"],
+            criteria: Array.isArray(item.criteria) ? item.criteria : [],
+            rows: Array.isArray(item.rows) ? item.rows : [],
+            ...(typeof item.e === "string" ? { e: item.e } : {}),
+            ...(typeof item.part === "string" ? { part: item.part } : {}),
+            ...(typeof item.t === "string" ? { t: item.t } : {}),
+            answerText: typeof savedDraft === "string" ? savedDraft : savedDraft?.answerText || "",
+            tickedRows: Array.isArray(savedDraft?.tickedRows) ? [...savedDraft.tickedRows] : [],
+            modelShown: false,
+            selectedAnswer: null,
+            isCorrect: null,
+            originalO: []
+          };
+        }
+        const correctAnswer = item.o[0];
+        const isTf = getQuestionKind(item) === "tf";
+        const displayOptions = isTf ? ["True", "False"] : shuffleArray(item.o);
         return {
-          type: "essay",
+          type: isTf ? "tf" : "mcq",
           q: item.q,
-          items: Array.isArray(item.items) ? item.items : ["Item A", "Item B"],
-          criteria: Array.isArray(item.criteria) ? item.criteria : [],
-          rows: Array.isArray(item.rows) ? item.rows : [],
           ...(typeof item.e === "string" ? { e: item.e } : {}),
           ...(typeof item.part === "string" ? { part: item.part } : {}),
-          ...(typeof item.t === "string" ? { t: item.t } : {}),
-          answerText: "",
-          tickedRows: [],
-          modelShown: false,
+          ...(typeof item.marks === "number" ? { marks: item.marks } : {}),
+          t: getQuestionTopic(item.t),
+          originalO: item.o,
+          streak: item.streak || 0,
+          dueAt: item.dueAt || 0,
+          correctAnswer,
+          options: displayOptions,
           selectedAnswer: null,
-          isCorrect: null,
-          originalO: []
+          isCorrect: null
         };
-      }
-      const correctAnswer = item.o[0];
-      const isTf = item.type === "tf" || (item.o.length === 2 && item.o.map((v) => String(v).toLowerCase()).includes("true") && item.o.map((v) => String(v).toLowerCase()).includes("false"));
-      const displayOptions = isTf ? ["True", "False"] : shuffleArray(item.o);
-      return {
-        type: isTf ? "tf" : "mcq",
-        q: item.q,
-        ...(typeof item.e === "string" ? { e: item.e } : {}),
-        ...(typeof item.part === "string" ? { part: item.part } : {}),
-        ...(typeof item.marks === "number" ? { marks: item.marks } : {}),
-        t: getQuestionTopic(item.t),
-        originalO: item.o,
-        streak: item.streak || 0,
-        dueAt: item.dueAt || 0,
-        correctAnswer,
-        options: displayOptions,
-        selectedAnswer: null,
-        isCorrect: null
-      };
-    });
+      });
 
     answerSavePromise = Promise.resolve();
     state.currentSubjectId = subjectId;
     state.session = {
       subjectId,
       title,
-      mode, // "normal" | "retry" | "practice" | "lecture-missed"
+      mode,
+      ...(trackWrongAnswers ? { trackWrongAnswers: true } : {}),
+      ...(quizId ? { quizId } : {}),
       ...(lectureKey ? { lectureKey: normalizeLectureTitle(lectureKey) } : {}),
       ...(lectureTitle ? { lectureTitle } : {}),
-      questions: shuffledQuestions,
+      questions: orderedQuestions,
       currentIndex: 0
     };
 
     persistSession();
     showView("player");
     renderPlayer();
+  }
+
+  function isQuestionAnswered(question) {
+    if (question.type === "essay") {
+      return Boolean(String(question.answerText || "").trim()) || (question.tickedRows || []).some(Boolean);
+    }
+    return question.selectedAnswer !== null;
+  }
+
+  function isQuestionCorrect(question) {
+    if (question.type === "essay") {
+      const rowCount = (question.rows || []).length;
+      return rowCount > 0 && (question.tickedRows || []).filter(Boolean).length === rowCount;
+    }
+    return Boolean(question.isCorrect);
+  }
+
+  function syncSavedEssayDraft(session, question) {
+    if (!session.quizId || !question.questionKey) return false;
+    const subject = state.subjects.find((item) => item.id === session.subjectId);
+    const quiz = subject?.quizzes?.find((item) => getQuizStorageId(item) === session.quizId);
+    if (!quiz) return false;
+    if (!quiz.essayAnswers || typeof quiz.essayAnswers !== "object" || Array.isArray(quiz.essayAnswers)) {
+      quiz.essayAnswers = {};
+    }
+    quiz.essayAnswers[question.questionKey] = {
+      answerText: question.answerText || "",
+      tickedRows: Array.isArray(question.tickedRows) ? [...question.tickedRows] : []
+    };
+    quiz.updatedAt = touchSubject(subject);
+    return true;
+  }
+
+  function persistEssayDraft(session, question, immediate = false) {
+    const savedToQuiz = syncSavedEssayDraft(session, question);
+    const save = () => savedToQuiz ? persistAnswerState() : persistSession();
+    if (essaySaveTimer) clearTimeout(essaySaveTimer);
+    if (immediate) {
+      essaySaveTimer = null;
+      return save();
+    }
+    essaySaveTimer = setTimeout(() => {
+      essaySaveTimer = null;
+      save();
+    }, 300);
+    return Promise.resolve();
   }
 
   function renderPlayer() {
@@ -1621,8 +1699,8 @@
     let correctCount = 0;
     let wrongCount = 0;
     for (const q of session.questions) {
-      if (q.selectedAnswer !== null) {
-        if (q.isCorrect) correctCount++;
+      if (isQuestionAnswered(q)) {
+        if (isQuestionCorrect(q)) correctCount++;
         else wrongCount++;
       }
     }
@@ -1639,12 +1717,14 @@
       const pill = document.createElement("button");
       pill.type = "button";
       pill.textContent = String(i + 1);
-      pill.setAttribute("aria-label", `Question ${i + 1}${item.selectedAnswer === null ? ", unanswered" : item.isCorrect ? ", answered correctly" : ", answered incorrectly"}${i === idx ? ", current question" : ""}`);
+      const itemAnswered = isQuestionAnswered(item);
+      const itemCorrect = isQuestionCorrect(item);
+      pill.setAttribute("aria-label", `Question ${i + 1}${!itemAnswered ? ", unanswered" : itemCorrect ? ", answered correctly" : ", answered incorrectly"}${i === idx ? ", current question" : ""}`);
       if (i === idx) {
         pill.classList.add("is-current");
         pill.setAttribute("aria-current", "step");
       }
-      if (item.selectedAnswer !== null) pill.classList.add(item.isCorrect ? "is-correct" : "is-wrong");
+      if (itemAnswered) pill.classList.add(itemCorrect ? "is-correct" : "is-wrong");
       pill.addEventListener("click", () => jumpToQuestion(i));
       return pill;
     }));
@@ -1706,7 +1786,11 @@
       textarea.className = "comparison-textarea";
       textarea.placeholder = "Write your comparison points here...";
       textarea.value = current.answerText || "";
-      textarea.addEventListener("input", () => { current.answerText = textarea.value; persistSession(); });
+      textarea.addEventListener("input", () => {
+        current.answerText = textarea.value;
+        persistEssayDraft(session, current);
+      });
+      textarea.addEventListener("blur", () => persistEssayDraft(session, current, true));
       els.optionsContainer.appendChild(textarea);
 
       const tickCount = () => (current.tickedRows || []).filter((v) => v === true).length;
@@ -1728,10 +1812,11 @@
           const ticked = Boolean((current.tickedRows || [])[index]);
           btn.classList.toggle("is-ticked", ticked);
           btn.textContent = ticked ? "Ticked" : "I got it";
+          btn.setAttribute("aria-pressed", String(ticked));
           btn.addEventListener("click", () => {
             current.tickedRows = Array.isArray(current.tickedRows) ? current.tickedRows : [];
             current.tickedRows[index] = !Boolean(current.tickedRows[index]);
-            persistSession();
+            persistEssayDraft(session, current, true);
             renderTable();
           });
           tbody.appendChild(tr);
@@ -1752,11 +1837,6 @@
         modelBtn.addEventListener("click", () => { current.modelShown = !current.modelShown; persistSession(); renderPlayer(); });
         els.optionsContainer.appendChild(modelBtn);
         if (current.modelShown) renderTable();
-      } else if (session.mode === "exam") {
-        const examNote = document.createElement("div");
-        examNote.className = "muted-text";
-        examNote.textContent = "Model answer is hidden until the exam is finished.";
-        els.optionsContainer.appendChild(examNote);
       }
       els.prevQuestionBtn.disabled = idx === 0;
       els.nextQuestionBtn.textContent = idx === total - 1 ? "Finish Quiz" : "Next →";
@@ -1839,7 +1919,7 @@
 
     const questionId = getWrongBankQuestionId({ q: question.q, o: question.originalO });
     let wrongBankUpdated = false;
-    if (session.mode === "normal" && !question.isCorrect) {
+    if ((session.mode === "normal" || session.trackWrongAnswers) && !question.isCorrect) {
       if (!Array.isArray(subject.wrongBank)) subject.wrongBank = [];
       const index = subject.wrongBank.findIndex((item) => getWrongBankQuestionId(item) === questionId);
       const existing = index === -1 ? {} : normalizeWrongBankItem(subject.wrongBank[index]);
@@ -1887,6 +1967,11 @@
     const session = state.session;
     if (!session) return;
 
+    if (essaySaveTimer) {
+      clearTimeout(essaySaveTimer);
+      essaySaveTimer = null;
+      persistAnswerState();
+    }
     try {
       await answerSavePromise;
     } catch (error) {
@@ -1895,22 +1980,22 @@
     }
 
     const total = session.questions.length;
-    const correctQuestions = session.questions.filter((q) => q.isCorrect);
-    const wrongQuestions = session.questions.filter((q) => q.selectedAnswer !== null && !q.isCorrect);
-    const skippedCount = session.questions.filter((q) => q.selectedAnswer === null).length;
-    const missedQuestions = session.questions.filter((q) => !q.isCorrect);
+    const correctQuestions = session.questions.filter(isQuestionCorrect);
+    const wrongQuestions = session.questions.filter((q) => isQuestionAnswered(q) && !isQuestionCorrect(q));
+    const skippedCount = session.questions.filter((q) => !isQuestionAnswered(q)).length;
+    const missedQuestions = session.questions.filter((q) => !isQuestionCorrect(q));
     const subject = state.subjects.find((item) => item.id === session.subjectId);
-    const bankNote = session.mode === "practice"
-      ? "Practice complete. Wrong-Answer Bank unchanged."
-      : session.mode === "lecture-missed"
+    const bankNote = session.mode === "lecture-missed"
         ? `Lecture missed drill complete. ${getLectureMissedCount(subject, session.lectureKey)} questions remain for ${session.lectureTitle || "this lecture"}.`
       : session.mode === "retry"
         ? `Spaced review updated. ${subject?.wrongBank?.length || 0} items remain in the Wrong-Answer Bank.`
-        : wrongQuestions.length > 0
+        : session.trackWrongAnswers && wrongQuestions.length > 0
           ? `${wrongQuestions.length} incorrect ${wrongQuestions.length === 1 ? "answer was" : "answers were"} added to the Wrong-Answer Bank${skippedCount ? `; ${skippedCount} ${skippedCount === 1 ? "question was" : "questions were"} skipped` : ""}.`
-          : skippedCount > 0
+          : session.trackWrongAnswers && skippedCount > 0
             ? `${skippedCount} ${skippedCount === 1 ? "question was" : "questions were"} skipped. Skipped questions were not added to the Wrong-Answer Bank.`
-          : "Perfect score! No questions were added to the Wrong-Answer Bank.";
+            : session.trackWrongAnswers
+              ? "Perfect score! No questions were added to the Wrong-Answer Bank."
+              : "Practice complete. Wrong-Answer Bank unchanged.";
 
     try {
       await clearActiveSession();
@@ -1946,8 +2031,45 @@
     els.resultsWrongCount.textContent = String(wrongCount);
     els.resultsSkippedCount.textContent = String(skippedCount);
     els.resultsBankNote.textContent = bankNote;
+    els.resultsPartBreakdown.replaceChildren();
+    const mockFinal = isMockFinal(session.questions);
+    els.resultsPartBreakdown.classList.toggle("hidden", !mockFinal);
+    if (mockFinal) {
+      const mcqQuestions = session.questions.filter((question) => getQuestionKind(question) === "mcq");
+      const tfQuestions = session.questions.filter((question) => getQuestionKind(question) === "tf");
+      const essayQuestions = session.questions.filter((question) => getQuestionKind(question) === "essay");
+      const mcqScore = mcqQuestions.length
+        ? mcqQuestions.filter(isQuestionCorrect).length / mcqQuestions.length * 20
+        : 0;
+      const tfScore = tfQuestions.length
+        ? tfQuestions.filter(isQuestionCorrect).length / tfQuestions.length * 10
+        : 0;
+      const essayRowCount = essayQuestions.reduce((count, question) => count + (question.rows || []).length, 0);
+      const essayTickedCount = essayQuestions.reduce((count, question) =>
+        count + (question.tickedRows || []).filter(Boolean).length, 0);
+      const essayScore = essayRowCount ? essayTickedCount / essayRowCount * 10 : 0;
+      const totalScore = mcqScore + tfScore + essayScore;
+      const formatScore = (score) => Number(score.toFixed(1)).toString();
+      [
+        ["MCQ", mcqScore, 20],
+        ["T/F", tfScore, 10],
+        ["Essay", essayScore, 10],
+        ["Total", totalScore, 40]
+      ].forEach(([label, score, maximum]) => {
+        const card = document.createElement("div");
+        card.className = "part-breakdown-card";
+        const title = document.createElement("strong");
+        title.textContent = label;
+        const value = document.createElement("div");
+        value.textContent = `${formatScore(score)} / ${maximum}`;
+        card.append(title, value);
+        els.resultsPartBreakdown.appendChild(card);
+      });
+    }
 
-    const retryQuestions = missedQuestions.filter((question) => question.selectedAnswer !== null && !question.isCorrect);
+    const retryQuestions = missedQuestions.filter((question) =>
+      question.type !== "essay" && question.selectedAnswer !== null && !question.isCorrect
+    );
     els.resultsRetryWrongBtn.classList.toggle(
       "hidden",
       session.mode === "lecture-missed" || retryQuestions.length === 0
@@ -2005,13 +2127,17 @@
 
       const yours = document.createElement("div");
       yours.className = "ans-yours";
-      yours.textContent = m.selectedAnswer === null ? "Your answer: Skipped" : `Your answer: ${m.selectedAnswer}`;
-
-      const exact = document.createElement("div");
-      exact.className = "ans-correct";
-      exact.textContent = `Exact answer: ${m.correctAnswer}`;
-
-      ansWrap.append(yours, exact);
+      if (m.type === "essay") {
+        const ticked = (m.tickedRows || []).filter(Boolean).length;
+        yours.textContent = `Your written answer: ${m.answerText || "No answer written"} · ${ticked}/${(m.rows || []).length} criteria ticked`;
+        ansWrap.appendChild(yours);
+      } else {
+        yours.textContent = m.selectedAnswer === null ? "Your answer: Skipped" : `Your answer: ${m.selectedAnswer}`;
+        const exact = document.createElement("div");
+        exact.className = "ans-correct";
+        exact.textContent = `Exact answer: ${m.correctAnswer}`;
+        ansWrap.append(yours, exact);
+      }
       card.append(qEl, ansWrap);
       const explanation = createExplanationElement(m.e, "missed-explanation");
       if (explanation) card.appendChild(explanation);
@@ -2170,6 +2296,12 @@ ${JSON.stringify(selected, null, 2)}`;
         Date.now() - lastSyncAt > 30_000
       ) syncNow();
     });
+    window.addEventListener("pagehide", () => {
+      if (!essaySaveTimer) return;
+      clearTimeout(essaySaveTimer);
+      essaySaveTimer = null;
+      persistAnswerState();
+    });
     if (isExtension) {
       els.autoBackupToggle.addEventListener("change", () => {
         state.autoBackupEnabled = els.autoBackupToggle.checked;
@@ -2248,75 +2380,6 @@ ${JSON.stringify(selected, null, 2)}`;
     document.getElementById("dismiss-pending-btn").addEventListener("click", discardPending);
     document.getElementById("cancel-pending-btn").addEventListener("click", discardPending);
 
-    const launchModal = document.getElementById("modal-launch-options");
-    let pendingLaunch = null;
-
-    function openLaunchOptions(config) {
-      pendingLaunch = config;
-      const modeButtons = launchModal.querySelectorAll(".launch-mode-btn");
-      modeButtons.forEach((button) => {
-        button.classList.toggle("is-active", button.dataset.mode === "practice");
-        button.onclick = () => {
-          modeButtons.forEach((item) => item.classList.remove("is-active"));
-          button.classList.add("is-active");
-        };
-      });
-      const partWrap = document.getElementById("launch-part-options");
-      partWrap.replaceChildren();
-      const parts = [...new Set(config.questions.map((item) => {
-        const part = String(item.part || "");
-        if (item.type === "essay") return "Comparisons";
-        if (item.type === "tf" || part.includes("T & F") || part.includes("True/False")) return "T/F";
-        return "MCQ";
-      }))];
-      [{ label: "All", value: "All" }, ...parts.map((part) => ({ label: `${part === "T/F" ? "T/F" : part} only`, value: part }))].forEach((option) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "btn btn-ghost launch-part-btn";
-        button.classList.toggle("is-active", option.value === "All");
-        button.textContent = option.label;
-        button.dataset.part = option.value;
-        button.onclick = () => {
-          partWrap.querySelectorAll("button").forEach((item) => item.classList.remove("is-active"));
-          button.classList.add("is-active");
-        };
-        partWrap.appendChild(button);
-      });
-      const mock = isMockFinal(config.questions);
-      document.getElementById("launch-timer-wrap").classList.toggle("hidden", !mock);
-      document.getElementById("launch-timer-toggle").checked = false;
-      document.getElementById("launch-timer-minutes").value = mock ? "60" : "60";
-      openModal(launchModal);
-    }
-
-    function closeLaunchOptions() {
-      pendingLaunch = null;
-      closeModal(launchModal);
-    }
-    document.getElementById("launch-options-close").addEventListener("click", closeLaunchOptions);
-    document.getElementById("launch-options-cancel").addEventListener("click", closeLaunchOptions);
-    document.getElementById("launch-options-start").addEventListener("click", () => {
-      if (!pendingLaunch) return;
-      const selectedMode = launchModal.querySelector(".launch-mode-btn.is-active")?.dataset.mode || "practice";
-      const selectedPart = launchModal.querySelector(".launch-part-btn.is-active")?.dataset.part || "All";
-      let filtered = pendingLaunch.questions;
-      if (selectedPart !== "All") {
-        filtered = filtered.filter((item) => {
-          if (selectedPart === "Comparisons") return item.type === "essay";
-          if (selectedPart === "T/F") return item.type === "tf";
-          return item.type === "mcq";
-        });
-      }
-      const timerEnabled = !document.getElementById("launch-timer-wrap").classList.contains("hidden") && document.getElementById("launch-timer-toggle").checked;
-      const timerMinutes = Math.max(1, Number(document.getElementById("launch-timer-minutes").value) || 60);
-      closeLaunchOptions();
-      startQuizSession({ ...pendingLaunch.config, rawQuestions: filtered, mode: selectedMode });
-      if (timerEnabled) {
-        state.session.timerEndsAt = Date.now() + timerMinutes * 60000;
-        persistSession();
-      }
-    });
-
     els.pendingQuizForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!state.pendingQuiz) return;
@@ -2392,15 +2455,13 @@ ${JSON.stringify(selected, null, 2)}`;
         subjectId: targetSubject.id,
         title: newQuiz.title,
         rawQuestions: newQuiz.questions,
-        mode: "normal",
+        mode: "practice",
+        trackWrongAnswers: true,
+        quizId: newQuiz.id,
         lectureKey: normalizeLectureTitle(newQuiz.title),
         lectureTitle: cleanLectureTitle(newQuiz.title)
       };
-      if (isStructuredExam(newQuiz.questions)) {
-        openLaunchOptions({ questions: newQuiz.questions, config: launchConfig });
-      } else {
-        startQuizSession(launchConfig);
-      }
+      startQuizSession(launchConfig);
     });
 
     // Paste Quiz JSON
@@ -2465,8 +2526,8 @@ ${JSON.stringify(selected, null, 2)}`;
       if (!state.session) return;
       const isLast = state.session.currentIndex === state.session.questions.length - 1;
       if (isLast) {
-        const firstUnanswered = state.session.questions.findIndex((question) => question.selectedAnswer === null);
-        const unansweredCount = state.session.questions.filter((question) => question.selectedAnswer === null).length;
+        const firstUnanswered = state.session.questions.findIndex((question) => !isQuestionAnswered(question));
+        const unansweredCount = state.session.questions.filter((question) => !isQuestionAnswered(question)).length;
         if (firstUnanswered !== -1 && !window.confirm(
           `You have ${unansweredCount} unanswered ${unansweredCount === 1 ? "question" : "questions"}. Submit anyway? Choose Cancel to jump to the first unanswered question.`
         )) {
