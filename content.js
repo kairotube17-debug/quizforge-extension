@@ -16,6 +16,7 @@
   let savedSubjects = [];
   let selectedSubjectId = "";
   let setToolbarStatus = () => {};
+  let syncSubjectVisibility = () => {};
 
   function isContextInvalidated(error) {
     return /Extension context invalidated/i.test(String(error && error.message || error));
@@ -54,7 +55,7 @@
     return `I am a university professor writing an exam for my students. From the attached lecture file, create exactly ${n} high-difficulty questions. Rules: professional academic/university exam style focusing on deep understanding and 'between the lines' details. Use ONLY the provided slides; strictly no external information or internet data. Clear, simple, uncomplicated English. No explanations or definitions in parentheses. Do not ask about small text inside diagrams. Shuffle the questions; do NOT follow the slide order. ${tfRule} Answers must be extremely concise (maximum 5-8 words) and copied verbatim as stated in the lecture, with no paraphrasing. Include "t" as the lecture section or heading (maximum 6 words). Also include "e" as a brief explanation (1-2 short sentences, strictly from the attached slides with zero external info) stating the exact slide fact that proves the correct answer (and for False statements, state what the slide actually says). Keep "no explanations or definitions in parentheses" strictly enforced inside "q" and "o". Output ONLY a raw valid JSON array with no extra text: [{"q": "question text", "o": ["exact correct answer", "plausible distractor 1", "plausible distractor 2", "plausible distractor 3"], "t": "Lecture heading", "e": "Brief slide-based explanation"}] (for True/False use 2 options in "o" with the correct one first).`;
   }
 
-  function buildOralBiologySinglePrompt(runNumber, addComparison) {
+  function buildOralBiologySinglePrompt(addComparison) {
     return `ROLE
 You are the Oral Biology examiner at a Faculty of Dentistry. You wrote the attached past exams. Write a practice quiz in exactly your own style, difficulty and traps.
 
@@ -69,7 +70,6 @@ COUNTS
 Shuffle everything. Never follow slide order.
 
 VARIETY
-RUN NUMBER: ${runNumber}
 Silently list every testable fact in the lecture (bold, colored, headline, list item, number, clinical point). Then pick the items at random from that list, guided by the run number. Different run numbers must give mostly different questions. Every heading must be covered at least once.
 
 SCOPE
@@ -128,7 +128,7 @@ SELF-CHECK
 ${addComparison ? "\nadd comparison" : ""}`.trim();
   }
 
-  function buildOralBiologyChapterPrompt(runNumber) {
+  function buildOralBiologyChapterPrompt() {
     return `ROLE
 You are the Oral Biology examiner at a Faculty of Dentistry. You wrote the attached past exams. Write a chapter-level practice exam in exactly your own style, difficulty and traps.
 
@@ -143,7 +143,6 @@ Part 1: 30 MCQ (4 options). Part 2: 20 True/False. Part 3: 2 comparison essays. 
 Shuffle MCQ and T/F. Never follow slide order. Give each lecture a fair share based on its length, and at least 3 items per lecture.
 
 VARIETY
-RUN NUMBER: ${runNumber}
 Silently list every testable fact in each lecture (bold, colored, headline, list item, number, clinical point). Then pick items at random from that list, guided by the run number. Different run numbers must give mostly different questions. Every heading must be covered at least once.
 
 SCOPE
@@ -206,7 +205,7 @@ SELF-CHECK
 - Counts match exactly.`.trim();
   }
 
-  function buildOralBiologyFinalPrompt(runNumber) {
+  function buildOralBiologyFinalPrompt() {
     return `ROLE
 You are the Oral Biology examiner at a Faculty of Dentistry. You wrote the attached past exams, including the real final. Write ONE complete mock final exam that matches your real final in format, mark distribution, question style, traps and difficulty. It must be a NEW exam, not a copy.
 
@@ -223,7 +222,6 @@ Question Num 3 : Essay [10 Marks] = 3 comparisons. Format: "Compare between the 
 Use these exact part headings in the "part" field of each JSON item.
 
 VARIETY (this exam must be different every time)
-RUN NUMBER: ${runNumber}
 1. Silently list every testable fact in every lecture (bold, colored, headline, list item, number, clinical point). Make sure this list is at least 3 times larger than the number of items needed.
 2. Pick the items from that list at random, guided by the run number. Different run numbers must give mostly different questions, options and comparisons.
 3. If I say "new variant" in the same chat, do not reuse any fact used in the previous variant.
@@ -378,6 +376,9 @@ SELF-CHECK BEFORE OUTPUT
     if (persist && selectedSubjectId) {
       saveSelectedSubject(selectedSubjectId);
     }
+
+    syncSubjectVisibility();
+    updateToolbarPosition();
   }
 
   function loadSavedSubjects() {
@@ -500,16 +501,11 @@ SELF-CHECK BEFORE OUTPUT
             <input id="qf-ob-add-comparison" type="checkbox" />
             <span>Add 1 comparison</span>
           </label>
-          <div class="qf-run-row">
-            <label for="qf-run-number">Run Number</label>
-            <div class="qf-run-actions">
-              <input id="qf-run-number" class="qf-tb-input" type="text" inputmode="numeric" />
-              <button type="button" id="qf-run-shuffle" class="qf-tb-mini-btn">Shuffle</button>
-            </div>
-          </div>
         </div>
-        <button type="button" id="qf-insert-btn" class="qf-tb-btn">Insert Quiz Prompt</button>
-        <button type="button" id="qf-new-variant-btn" class="qf-tb-btn qf-tb-btn-secondary">New Variant</button>
+        <div class="qf-tb-actions">
+          <button type="button" id="qf-insert-btn" class="qf-tb-btn">Insert Quiz Prompt</button>
+          <button type="button" id="qf-new-variant-btn" class="qf-tb-btn qf-tb-btn-secondary">New Variant</button>
+        </div>
         <div id="qf-tb-status" class="qf-tb-status" role="status" aria-live="polite"></div>
       </div>
     `;
@@ -524,8 +520,6 @@ SELF-CHECK BEFORE OUTPUT
     const obMode = toolbar.querySelector("#qf-ob-mode");
     const obAddWrap = toolbar.querySelector("#qf-ob-add-wrap");
     const obAddComparison = toolbar.querySelector("#qf-ob-add-comparison");
-    const runNumberInput = toolbar.querySelector("#qf-run-number");
-    const runShuffle = toolbar.querySelector("#qf-run-shuffle");
     const insertBtn = toolbar.querySelector("#qf-insert-btn");
     const newVariantBtn = toolbar.querySelector("#qf-new-variant-btn");
     const statusEl = toolbar.querySelector("#qf-tb-status");
@@ -555,13 +549,11 @@ SELF-CHECK BEFORE OUTPUT
       countInput.value = String(val);
     });
 
-    const randomRunNumber = () => String(Math.floor(Math.random() * 9900) + 100);
-    runNumberInput.value = randomRunNumber();
     if (chrome?.storage?.local) {
-      chrome.storage.local.get(["oralBiologyMode", "oralBiologyRunNumber"], (data) => {
+      chrome.storage.local.get(["oralBiologyMode"], (data) => {
         if (data.oralBiologyMode) obMode.value = data.oralBiologyMode;
-        if (/^\d+$/.test(String(data.oralBiologyRunNumber || ""))) runNumberInput.value = String(data.oralBiologyRunNumber);
         syncSubjectVisibility();
+        updateToolbarPosition();
       });
     }
 
@@ -571,7 +563,7 @@ SELF-CHECK BEFORE OUTPUT
       el.hidden = !visible;
     }
 
-    function syncSubjectVisibility() {
+    syncSubjectVisibility = () => {
       const selectedSubject = savedSubjects.find((subject) => subject.id === selectedSubjectId);
       const isOral = isOralBiologySubject(selectedSubject);
       const genericRow = toolbar.querySelector(".qf-tb-generic-row");
@@ -579,31 +571,21 @@ SELF-CHECK BEFORE OUTPUT
       setToolbarElementVisible(genericRow, !isOral);
       setToolbarElementVisible(obWrap, isOral);
       setToolbarElementVisible(obAddWrap, isOral && obMode.value === "single");
-
-      if (obWrap) {
-        const runRow = obWrap.querySelector(".qf-run-row");
-        setToolbarElementVisible(runRow, isOral);
-      }
-    }
+    };
     syncSubjectVisibility();
+    updateToolbarPosition();
 
     subjectSelect.addEventListener("change", () => {
       selectedSubjectId = subjectSelect.value;
       setCountForSubject(selectedSubjectId);
       saveSelectedSubject(selectedSubjectId);
       syncSubjectVisibility();
+      updateToolbarPosition();
     });
     obMode.addEventListener("change", () => {
       syncSubjectVisibility();
+      updateToolbarPosition();
       chrome?.storage?.local?.set?.({ oralBiologyMode: obMode.value });
-    });
-    runShuffle.addEventListener("click", () => {
-      runNumberInput.value = randomRunNumber();
-      chrome?.storage?.local?.set?.({ oralBiologyRunNumber: runNumberInput.value });
-    });
-    runNumberInput.addEventListener("change", () => {
-      runNumberInput.value = String(runNumberInput.value.trim()).replace(/\D/g, "") || randomRunNumber();
-      chrome?.storage?.local?.set?.({ oralBiologyRunNumber: runNumberInput.value });
     });
 
     insertBtn.addEventListener("click", () => {
@@ -613,14 +595,12 @@ SELF-CHECK BEFORE OUTPUT
       const selectedSubject = savedSubjects.find((subject) => subject.id === selectedSubjectId);
       let promptText;
       if (isOralBiologySubject(selectedSubject)) {
-        const runNumber = String(runNumberInput.value.trim()).replace(/\D/g, "") || randomRunNumber();
-        runNumberInput.value = runNumber;
-        chrome?.storage?.local?.set?.({ oralBiologyRunNumber: runNumber, oralBiologyMode: obMode.value });
+        chrome?.storage?.local?.set?.({ oralBiologyMode: obMode.value });
         promptText = obMode.value === "chapter"
-          ? buildOralBiologyChapterPrompt(runNumber)
+          ? buildOralBiologyChapterPrompt()
           : obMode.value === "final"
-            ? buildOralBiologyFinalPrompt(runNumber)
-            : buildOralBiologySinglePrompt(runNumber, obAddComparison.checked);
+            ? buildOralBiologyFinalPrompt()
+            : buildOralBiologySinglePrompt(obAddComparison.checked);
       } else {
         promptText = buildQuizPrompt(n, includeTF);
       }
@@ -719,7 +699,7 @@ SELF-CHECK BEFORE OUTPUT
         rect: el.getBoundingClientRect(),
         text: (el.textContent || "").trim()
       }))
-      .filter((item) => item.rect.height >= 16 && item.rect.right > sidebarRect.left && item.rect.left < sidebarRect.right);
+      .filter((item) => item.rect.height >= 16 && item.rect.height <= 96 && item.rect.right > sidebarRect.left && item.rect.left < sidebarRect.right);
 
     const splitY = sidebarRect.top + sidebarRect.height * 0.68;
     let docItemBottom = 0;
@@ -741,24 +721,16 @@ SELF-CHECK BEFORE OUTPUT
       topNavBottom = sidebarRect.top + Math.min(280, sidebarRect.height * 0.45);
     }
 
-    let bottomBoundary = sidebarRect.bottom - 10;
-    for (const item of items) {
-      if (item.rect.top >= topNavBottom + 20 && item.rect.top >= splitY - 40) {
-        bottomBoundary = Math.min(bottomBoundary, item.rect.top);
-      }
-    }
-
-    const footerSelectors = "[class*='footer' i], [class*='bottom' i], [class*='account' i], [class*='profile' i]";
-    for (const el of sidebar.querySelectorAll(footerSelectors)) {
-      if (el.closest(`#${TOOLBAR_ID}`) || !isElementDisplayed(el)) continue;
-      const rect = el.getBoundingClientRect();
-      if (rect.top >= topNavBottom + 20 && rect.height >= 24 && rect.bottom >= sidebarRect.bottom - 180) {
-        bottomBoundary = Math.min(bottomBoundary, rect.top);
-      }
+    let bottomIconsTop = sidebarRect.bottom - 6;
+    const bottomItems = items.filter(
+      (item) => item.rect.top >= topNavBottom + 20 && (item.rect.top >= splitY - 40 || item.rect.bottom >= sidebarRect.bottom - 220)
+    );
+    if (bottomItems.length > 0) {
+      bottomIconsTop = Math.min(...bottomItems.map((item) => item.rect.top));
     }
 
     const top = Math.round(topNavBottom + 6);
-    const rawAvailable = Math.floor(bottomBoundary - topNavBottom - 12);
+    const rawAvailable = Math.floor(bottomIconsTop - top - 6);
     const maxHeight = Math.max(120, rawAvailable);
     return { left, top, width, maxHeight, rawAvailable };
   }
@@ -791,6 +763,7 @@ SELF-CHECK BEFORE OUTPUT
       toolbar.style.right = "";
       toolbar.style.bottom = "";
       toolbar.style.width = "";
+      toolbar.style.height = "";
       toolbar.style.maxHeight = "";
       return;
     }
@@ -803,21 +776,33 @@ SELF-CHECK BEFORE OUTPUT
       toolbar.style.right = "";
       toolbar.style.bottom = "";
       toolbar.style.width = "";
+      toolbar.style.height = "";
       toolbar.style.maxHeight = "";
       return;
     }
 
     toolbar.classList.remove("qf-sidebar-unavailable");
+    const isCollapsed = toolbar.classList.contains("qf-collapsed");
     const nextLeft = `${slot.left}px`;
     const nextTop = `${slot.top}px`;
     const nextWidth = `${slot.width}px`;
     const nextMaxHeight = `${slot.maxHeight}px`;
+    const nextHeight = isCollapsed ? "" : nextMaxHeight;
     if (toolbar.style.left !== nextLeft) toolbar.style.left = nextLeft;
     if (toolbar.style.top !== nextTop) toolbar.style.top = nextTop;
     if (toolbar.style.right !== "auto") toolbar.style.right = "auto";
     if (toolbar.style.bottom !== "auto") toolbar.style.bottom = "auto";
     if (toolbar.style.width !== nextWidth) toolbar.style.width = nextWidth;
     if (toolbar.style.maxHeight !== nextMaxHeight) toolbar.style.maxHeight = nextMaxHeight;
+    if (toolbar.style.height !== nextHeight) toolbar.style.height = nextHeight;
+
+    const headerEl = toolbar.querySelector(".qf-tb-header");
+    const bodyEl = toolbar.querySelector(".qf-tb-body");
+    if (bodyEl) {
+      const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 29;
+      const bodyMaxHeight = isCollapsed ? "" : `${Math.max(60, Math.floor(slot.maxHeight - headerHeight - 2))}px`;
+      if (bodyEl.style.maxHeight !== bodyMaxHeight) bodyEl.style.maxHeight = bodyMaxHeight;
+    }
   }
 
   function updateOverlayOverlap() {

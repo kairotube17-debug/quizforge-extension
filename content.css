@@ -9,7 +9,6 @@
   display: flex;
   flex-direction: column;
   width: 204px;
-  max-height: calc(100vh - 380px);
   box-sizing: border-box;
   overflow: hidden;
   border: 1px solid #2e323b;
@@ -22,6 +21,7 @@
 }
 #quizforge-toolbar.qf-collapsed {
   width: auto !important;
+  height: auto !important;
   max-height: none !important;
 }
 #quizforge-toolbar.qf-overlay-hidden {
@@ -117,17 +117,24 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
+  justify-content: flex-start;
   gap: 6px;
   min-height: 0;
   padding: 8px;
   overflow-x: hidden;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
 .qf-tb-body::-webkit-scrollbar { width: 4px; }
 .qf-tb-body::-webkit-scrollbar-track { background: transparent; }
 .qf-tb-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 999px; }
+.qf-tb-body::-webkit-scrollbar-button { display: none; }
+.qf-tb-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: auto;
+}
 #quizforge-toolbar.qf-collapsed .qf-tb-body { display: none; }
 
 .qf-tb-row {
@@ -243,54 +250,8 @@
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
-  padding-right: 18px;
-}
-#quizforge-toolbar .qf-run-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-#quizforge-toolbar .qf-run-row > label {
-  display: block;
-  width: 100%;
-  color: #9CA3AF;
+  padding: 0 4px 0 6px;
   font-size: 11px;
-  white-space: nowrap;
-}
-#quizforge-toolbar .qf-run-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-#quizforge-toolbar #qf-run-number {
-  flex: 1 1 0;
-  min-width: 0;
-  width: 0;
-  height: 26px;
-  box-sizing: border-box;
-  text-align: center;
-}
-#quizforge-toolbar #qf-run-shuffle,
-.qf-tb-mini-btn {
-  height: 26px;
-  min-height: 26px;
-  flex: 0 0 auto;
-  width: auto;
-  white-space: nowrap;
-  box-sizing: border-box;
-  padding: 0 8px;
-  border: 1px solid #2e323b;
-  border-radius: 7px;
-  background: #24272e;
-  color: #ffffff;
-  font-size: 11px;
-  cursor: pointer;
 }
 
 .qf-tb-check-label input[type="checkbox"] {
