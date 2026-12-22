@@ -124,10 +124,9 @@
   padding: 12px;
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-width: none;
 }
-.qf-tb-body::-webkit-scrollbar { width: 4px; }
-.qf-tb-body::-webkit-scrollbar-track { background: transparent; }
-.qf-tb-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 999px; }
+.qf-tb-body::-webkit-scrollbar { width: 0; height: 0; display: none; }
 .qf-tb-body::-webkit-scrollbar-button { display: none; }
 .qf-tb-actions {
   display: flex;
@@ -167,7 +166,8 @@
   min-width: 0;
   height: 36px;
   min-height: 36px;
-  padding: 0 10px;
+  padding-left: 8px;
+  padding-right: 22px;
   font-size: 13px;
   border-radius: 9px;
 }
@@ -263,6 +263,48 @@
   padding-right: 26px;
   font-size: 12px;
   border-radius: 9px;
+}
+#quizforge-toolbar #qf-ob-add-wrap {
+  font-size: 11.5px;
+}
+
+#quizforge-toolbar.qf-subject-oral .qf-tb-header {
+  padding: 7px 10px;
+}
+#quizforge-toolbar.qf-subject-oral .qf-tb-body {
+  padding: 9px 10px;
+  gap: 7px;
+}
+#quizforge-toolbar.qf-subject-oral .qf-tb-subject-row .qf-tb-select,
+#quizforge-toolbar.qf-subject-oral #qf-ob-mode {
+  height: 30px;
+  min-height: 30px;
+  font-size: 12px;
+}
+#quizforge-toolbar.qf-subject-oral .qf-ob-controls {
+  gap: 5px;
+}
+#quizforge-toolbar.qf-subject-oral .qf-ob-controls > label[for="qf-ob-mode"] {
+  margin-bottom: -1px;
+}
+#quizforge-toolbar.qf-subject-oral .qf-tb-actions {
+  padding-top: 8px;
+  margin-top: 0;
+  gap: 6px;
+}
+#quizforge-toolbar.qf-subject-oral #qf-insert-btn {
+  height: 32px;
+  min-height: 32px;
+  font-size: 12px;
+  padding: 0 8px;
+  white-space: nowrap;
+}
+#quizforge-toolbar.qf-subject-oral #qf-new-variant-btn {
+  height: 30px;
+  min-height: 30px;
+  font-size: 12px;
+  padding: 0 8px;
+  white-space: nowrap;
 }
 
 .qf-tb-check-label input[type="checkbox"] {

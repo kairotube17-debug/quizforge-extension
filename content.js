@@ -494,8 +494,8 @@ SELF-CHECK BEFORE OUTPUT
           <label for="qf-ob-mode">Oral Biology Mode</label>
           <select id="qf-ob-mode" class="qf-tb-select">
             <option value="single">Single Lecture (20/10)</option>
-            <option value="chapter">Full Chapter (50 + 2 Comp.)</option>
-            <option value="final">Mock Final (40 Marks)</option>
+            <option value="chapter">Full Chapter</option>
+            <option value="final">Mock Final Exam</option>
           </select>
           <label id="qf-ob-add-wrap" class="qf-tb-check-label">
             <input id="qf-ob-add-comparison" type="checkbox" />
@@ -568,6 +568,7 @@ SELF-CHECK BEFORE OUTPUT
       const isOral = isOralBiologySubject(selectedSubject);
       const genericRow = toolbar.querySelector(".qf-tb-generic-row");
 
+      toolbar.classList.toggle("qf-subject-oral", isOral);
       setToolbarElementVisible(genericRow, !isOral);
       setToolbarElementVisible(obWrap, isOral);
       setToolbarElementVisible(obAddWrap, isOral && obMode.value === "single");
