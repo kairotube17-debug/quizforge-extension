@@ -508,7 +508,6 @@ SELF-CHECK BEFORE OUTPUT
         </div>
         <button type="button" id="qf-insert-btn" class="qf-tb-btn">Insert Quiz Prompt</button>
         <button type="button" id="qf-new-variant-btn" class="qf-tb-btn qf-tb-btn-secondary">New Variant</button>
-        <button type="button" id="qf-open-last-btn" class="qf-tb-btn qf-tb-btn-secondary">Open Last Quiz</button>
         <div id="qf-tb-status" class="qf-tb-status" role="status" aria-live="polite"></div>
       </div>
     `;
@@ -527,7 +526,6 @@ SELF-CHECK BEFORE OUTPUT
     const runShuffle = toolbar.querySelector("#qf-run-shuffle");
     const insertBtn = toolbar.querySelector("#qf-insert-btn");
     const newVariantBtn = toolbar.querySelector("#qf-new-variant-btn");
-    const openLastBtn = toolbar.querySelector("#qf-open-last-btn");
     const statusEl = toolbar.querySelector("#qf-tb-status");
 
     let statusTimer = null;
@@ -547,6 +545,7 @@ SELF-CHECK BEFORE OUTPUT
     toggleBtn.addEventListener("click", () => {
       const collapsed = toolbar.classList.toggle("qf-collapsed");
       toggleBtn.textContent = collapsed ? "+" : "−";
+      scheduleLayoutSync();
     });
 
     countInput.addEventListener("blur", () => {
@@ -656,29 +655,387 @@ SELF-CHECK BEFORE OUTPUT
         setStatus(isContextInvalidated(error) ? "Extension updated. Refresh this tab and try again." : "Unable to insert into prompt box.", "qf-err");
       }
     });
+  }
 
-    // Keeps a highlighted selection alive while the button is pressed.
-    openLastBtn.addEventListener("mousedown", (event) => event.preventDefault());
+  function isElementDisplayed(el) {
+    if (!el || !el.isConnected) return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return false;
+    const style = window.getComputedStyle(el);
+    return style.display !== "none" && style.visibility !== "hidden" && style.opacity !== "0";
+  }
 
-    openLastBtn.addEventListener("click", async () => {
-      openLastBtn.disabled = true;
-      try {
-        const result = await findLatestQuiz();
-        if (!result.questions) {
-          setStatus(result.reason, "qf-err");
+  function rectsIntersect(a, b) {
+    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  }
+
+  function findLeftSidebar() {
+    const selectors = [
+      "ms-navbar",
+      "ms-nav",
+      "mat-sidenav",
+      "nav[aria-label]",
+      "nav",
+      "aside"
+    ];
+    const seen = new Set();
+    const candidates = [];
+    const minHeight = Math.max(300, window.innerHeight * 0.45);
+
+    for (const selector of selectors) {
+      for (const el of document.querySelectorAll(selector)) {
+        if (seen.has(el)) continue;
+        seen.add(el);
+        if (el.id === TOOLBAR_ID || el.closest(`#${TOOLBAR_ID}`)) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width < 140 || rect.width > 360) continue;
+        if (rect.height < minHeight) continue;
+        if (rect.left > 24 || rect.top > 120) continue;
+        const style = window.getComputedStyle(el);
+        if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") continue;
+        if (!el.querySelector("a, button, [role='menuitem'], [role='link']")) continue;
+        candidates.push({ el, rect, selectorIndex: selectors.indexOf(selector) });
+      }
+    }
+
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => {
+      if (a.selectorIndex !== b.selectorIndex) return a.selectorIndex - b.selectorIndex;
+      return a.rect.width - b.rect.width;
+    });
+    return candidates[0].el;
+  }
+
+  function computeSidebarSlot(sidebar) {
+    const sidebarRect = sidebar.getBoundingClientRect();
+    const insetX = 8;
+    const width = Math.round(Math.max(120, sidebarRect.width - insetX * 2));
+    const left = Math.round(sidebarRect.left + insetX);
+
+    const items = Array.from(sidebar.querySelectorAll("a, button, [role='menuitem'], [role='link']"))
+      .filter((el) => !el.closest(`#${TOOLBAR_ID}`) && isElementDisplayed(el))
+      .map((el) => ({
+        el,
+        rect: el.getBoundingClientRect(),
+        text: (el.textContent || "").trim()
+      }))
+      .filter((item) => item.rect.height >= 16 && item.rect.right > sidebarRect.left && item.rect.left < sidebarRect.right);
+
+    const splitY = sidebarRect.top + sidebarRect.height * 0.68;
+    let docItemBottom = 0;
+    for (const item of items) {
+      if (/documentation|\bdocs\b/i.test(item.text) && item.rect.bottom <= sidebarRect.top + sidebarRect.height * 0.78) {
+        docItemBottom = Math.max(docItemBottom, item.rect.bottom);
+      }
+    }
+
+    let topNavBottom = docItemBottom;
+    if (!topNavBottom) {
+      for (const item of items) {
+        if (item.rect.bottom <= splitY) {
+          topNavBottom = Math.max(topNavBottom, item.rect.bottom);
+        }
+      }
+    }
+    if (!topNavBottom) {
+      topNavBottom = sidebarRect.top + Math.min(280, sidebarRect.height * 0.45);
+    }
+
+    let bottomBoundary = sidebarRect.bottom - 10;
+    for (const item of items) {
+      if (item.rect.top >= topNavBottom + 20 && item.rect.top >= splitY - 40) {
+        bottomBoundary = Math.min(bottomBoundary, item.rect.top);
+      }
+    }
+
+    const footerSelectors = "[class*='footer' i], [class*='bottom' i], [class*='account' i], [class*='profile' i]";
+    for (const el of sidebar.querySelectorAll(footerSelectors)) {
+      if (el.closest(`#${TOOLBAR_ID}`) || !isElementDisplayed(el)) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.top >= topNavBottom + 20 && rect.height >= 24 && rect.bottom >= sidebarRect.bottom - 180) {
+        bottomBoundary = Math.min(bottomBoundary, rect.top);
+      }
+    }
+
+    const top = Math.round(topNavBottom + 14);
+    const maxHeight = Math.floor(bottomBoundary - top - 10);
+    return { left, top, width, maxHeight };
+  }
+
+  let observedSidebar = null;
+  let sidebarResizeObserver = null;
+  let layoutRafId = null;
+  let lastObservedUrl = "";
+  let currentNewChatVisitId = 0;
+
+  function updateToolbarPosition() {
+    const toolbar = document.getElementById(TOOLBAR_ID);
+    if (!toolbar) return;
+
+    const sidebar = findLeftSidebar();
+    if (sidebar !== observedSidebar && sidebarResizeObserver) {
+      if (observedSidebar) {
+        try { sidebarResizeObserver.unobserve(observedSidebar); } catch {}
+      }
+      observedSidebar = sidebar;
+      if (observedSidebar) {
+        try { sidebarResizeObserver.observe(observedSidebar); } catch {}
+      }
+    }
+
+    if (!sidebar) {
+      toolbar.classList.add("qf-sidebar-unavailable");
+      toolbar.style.left = "";
+      toolbar.style.top = "";
+      toolbar.style.right = "";
+      toolbar.style.bottom = "";
+      toolbar.style.width = "";
+      toolbar.style.maxHeight = "";
+      return;
+    }
+
+    const slot = computeSidebarSlot(sidebar);
+    if (slot.maxHeight < 64) {
+      toolbar.classList.add("qf-sidebar-unavailable");
+      toolbar.style.left = "";
+      toolbar.style.top = "";
+      toolbar.style.right = "";
+      toolbar.style.bottom = "";
+      toolbar.style.width = "";
+      toolbar.style.maxHeight = "";
+      return;
+    }
+
+    toolbar.classList.remove("qf-sidebar-unavailable");
+    const nextLeft = `${slot.left}px`;
+    const nextTop = `${slot.top}px`;
+    const nextWidth = `${slot.width}px`;
+    const nextMaxHeight = `${slot.maxHeight}px`;
+    if (toolbar.style.left !== nextLeft) toolbar.style.left = nextLeft;
+    if (toolbar.style.top !== nextTop) toolbar.style.top = nextTop;
+    if (toolbar.style.right !== "auto") toolbar.style.right = "auto";
+    if (toolbar.style.bottom !== "auto") toolbar.style.bottom = "auto";
+    if (toolbar.style.width !== nextWidth) toolbar.style.width = nextWidth;
+    if (toolbar.style.maxHeight !== nextMaxHeight) toolbar.style.maxHeight = nextMaxHeight;
+  }
+
+  function updateOverlayOverlap() {
+    const toolbar = document.getElementById(TOOLBAR_ID);
+    if (!toolbar) return;
+
+    const toolbarRect = toolbar.getBoundingClientRect();
+    if (toolbarRect.width <= 0 || toolbarRect.height <= 0) {
+      toolbar.classList.remove("qf-overlay-hidden");
+      return;
+    }
+
+    let overlapping = false;
+    const panes = document.querySelectorAll(".cdk-overlay-pane");
+    for (const pane of panes) {
+      if (pane.closest(`#${TOOLBAR_ID}`) || toolbar.contains(pane)) continue;
+      if (!isElementDisplayed(pane)) continue;
+      const paneRect = pane.getBoundingClientRect();
+      if (rectsIntersect(toolbarRect, paneRect)) {
+        overlapping = true;
+        break;
+      }
+    }
+
+    toolbar.classList.toggle("qf-overlay-hidden", overlapping);
+  }
+
+  function syncToolbarLayout() {
+    updateToolbarPosition();
+    updateOverlayOverlap();
+  }
+
+  function scheduleLayoutSync() {
+    if (layoutRafId !== null) return;
+    layoutRafId = window.requestAnimationFrame(() => {
+      layoutRafId = null;
+      syncToolbarLayout();
+    });
+  }
+
+  function isNewChatUrl(urlString = window.location.href) {
+    try {
+      const url = new URL(urlString);
+      return /^\/(?:u\/\d+\/)?prompts\/new_chat\/?$/.test(url.pathname);
+    } catch {
+      return false;
+    }
+  }
+
+  function findModelSelectorButton() {
+    const preferredSelectors = [
+      "ms-model-selector button",
+      "[data-test-id*='model' i] button",
+      "button.model-selector-card",
+      "button[aria-label*='model' i]"
+    ];
+
+    for (const selector of preferredSelectors) {
+      const candidates = Array.from(document.querySelectorAll(selector))
+        .filter((el) => !el.closest(`#${TOOLBAR_ID}`) && isElementDisplayed(el));
+      if (candidates.length > 0) return candidates[0];
+    }
+
+    const panelButtons = Array.from(
+      document.querySelectorAll("ms-right-panel button, ms-run-settings button, [class*='run-settings' i] button")
+    ).filter((el) => !el.closest(`#${TOOLBAR_ID}`) && isElementDisplayed(el));
+
+    return panelButtons.find((btn) => /gemini|helium|hydrogen|flash|pro|learnlm|gemma/i.test(btn.textContent || "")) || null;
+  }
+
+  function findHeliumOption() {
+    const overlayRoots = Array.from(
+      document.querySelectorAll(".cdk-overlay-pane, [role='dialog'], [role='listbox'], mat-dialog-container, ms-model-carousel")
+    ).filter((el) => !el.closest(`#${TOOLBAR_ID}`) && isElementDisplayed(el));
+
+    const itemSelector = "button, [role='option'], [role='menuitem'], ms-model-card, .model-option, a";
+    const strongMatches = [];
+    const fallbackMatches = [];
+
+    for (const root of overlayRoots) {
+      for (const el of root.querySelectorAll(itemSelector)) {
+        if (!isElementDisplayed(el)) continue;
+        const text = (el.textContent || "").replace(/\s+/g, " ").trim();
+        if (!/helium/i.test(text)) continue;
+        const entry = { el, len: text.length };
+        if (/gemini\s*(?:\d+(?:\.\d+)?\s*)?helium/i.test(text)) {
+          strongMatches.push(entry);
+        } else {
+          fallbackMatches.push(entry);
+        }
+      }
+    }
+
+    const pool = strongMatches.length > 0 ? strongMatches : fallbackMatches;
+    if (pool.length === 0) return null;
+    pool.sort((a, b) => a.len - b.len);
+    return pool[0].el;
+  }
+
+  function waitForCondition(getter, timeoutMs, intervalMs) {
+    return new Promise((resolve) => {
+      const start = Date.now();
+      const check = () => {
+        try {
+          const result = getter();
+          if (result) {
+            resolve(result);
+            return;
+          }
+        } catch {}
+        if (Date.now() - start >= timeoutMs) {
+          resolve(null);
           return;
         }
-        await saveAndOpenQuiz(result.questions);
-        setStatus(formatOpenStatus(result), "qf-ok");
-      } catch (error) {
-        if (!isContextInvalidated(error)) {
-          console.error("Unable to open the latest QuizForge quiz:", error);
-        }
-        setStatus(formatLaunchError(error), "qf-err");
-      } finally {
-        openLastBtn.disabled = false;
-      }
+        setTimeout(check, intervalMs);
+      };
+      check();
     });
+  }
+
+  async function tryAutoSelectHelium(visitId) {
+    try {
+      const selectorBtn = await waitForCondition(() => {
+        if (visitId !== currentNewChatVisitId || !isNewChatUrl()) return "CANCEL";
+        return findModelSelectorButton();
+      }, 10000, 300);
+
+      if (!selectorBtn || selectorBtn === "CANCEL") return;
+      if (visitId !== currentNewChatVisitId || !isNewChatUrl()) return;
+
+      const currentLabel = [
+        selectorBtn.textContent || "",
+        selectorBtn.getAttribute("aria-label") || "",
+        selectorBtn.getAttribute("title") || ""
+      ].join(" ");
+      if (/helium/i.test(currentLabel)) return;
+
+      selectorBtn.click();
+
+      const heliumOption = await waitForCondition(() => {
+        if (visitId !== currentNewChatVisitId || !isNewChatUrl()) return "CANCEL";
+        return findHeliumOption();
+      }, 2500, 150);
+
+      if (!heliumOption || heliumOption === "CANCEL") {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+        return;
+      }
+
+      heliumOption.click();
+
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const stillOpen = document.querySelector(".cdk-overlay-pane ms-model-card, .cdk-overlay-pane [role='listbox'], mat-dialog-container");
+      if (stillOpen && isElementDisplayed(stillOpen)) {
+        const closeBtn = stillOpen.closest(".cdk-overlay-pane, mat-dialog-container")?.querySelector(
+          "button[aria-label*='close' i], button[aria-label*='dismiss' i]"
+        );
+        if (closeBtn && isElementDisplayed(closeBtn)) {
+          closeBtn.click();
+        } else {
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+        }
+      }
+    } catch {}
+  }
+
+  function handleUrlChange() {
+    const currentUrl = window.location.href;
+    if (currentUrl === lastObservedUrl) return;
+    const prevUrl = lastObservedUrl;
+    lastObservedUrl = currentUrl;
+    scheduleLayoutSync();
+
+    if (isNewChatUrl(currentUrl) && (!prevUrl || !isNewChatUrl(prevUrl))) {
+      currentNewChatVisitId += 1;
+      tryAutoSelectHelium(currentNewChatVisitId);
+    }
+  }
+
+  function setupSidebarDockingAndOverlayGuard() {
+    syncToolbarLayout();
+
+    if (typeof ResizeObserver === "function") {
+      sidebarResizeObserver = new ResizeObserver(() => scheduleLayoutSync());
+      sidebarResizeObserver.observe(document.documentElement);
+      if (observedSidebar) {
+        try { sidebarResizeObserver.observe(observedSidebar); } catch {}
+      }
+    }
+
+    window.addEventListener("resize", scheduleLayoutSync, { passive: true });
+    window.addEventListener("popstate", handleUrlChange, { passive: true });
+
+    let overlayTimer = null;
+    const observer = new MutationObserver((mutations) => {
+      const toolbar = document.getElementById(TOOLBAR_ID);
+      const hasExternalMutation = mutations.some((mutation) => {
+        if (!toolbar) return true;
+        return mutation.target !== toolbar && !toolbar.contains(mutation.target);
+      });
+      if (!hasExternalMutation) return;
+
+      if (window.location.href !== lastObservedUrl) {
+        handleUrlChange();
+      }
+      if (overlayTimer) return;
+      overlayTimer = setTimeout(() => {
+        overlayTimer = null;
+        scheduleLayoutSync();
+      }, 60);
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "style", "aria-expanded", "hidden"]
+    });
+
+    handleUrlChange();
   }
 
   const MODEL_TURN_SELECTOR = "ms-chat-turn";
@@ -932,6 +1289,7 @@ SELF-CHECK BEFORE OUTPUT
     }
   });
   injectToolbar();
+  setupSidebarDockingAndOverlayGuard();
   loadSavedSubjects();
   setupInlineButtonInjection();
 })();
