@@ -479,14 +479,16 @@ SELF-CHECK BEFORE OUTPUT
             <option value="">Loading subjects…</option>
           </select>
         </div>
-        <div class="qf-tb-row qf-tb-generic-count">
-          <label for="qf-question-count">Questions (5–60)</label>
-          <input id="qf-question-count" class="qf-tb-input" type="number" min="5" max="60" value="35" />
+        <div class="qf-tb-row qf-tb-generic-row">
+          <div class="qf-tb-qs-group">
+            <label for="qf-question-count" title="Questions (5-60)">Qs</label>
+            <input id="qf-question-count" class="qf-tb-input" type="number" min="5" max="60" value="35" title="Questions (5-60)" aria-label="Questions (5-60)" />
+          </div>
+          <label class="qf-tb-check-label qf-tb-generic-tf">
+            <input id="qf-include-tf" type="checkbox" />
+            <span>~30% T/F</span>
+          </label>
         </div>
-        <label class="qf-tb-check-label qf-tb-generic-tf">
-          <input id="qf-include-tf" type="checkbox" />
-          <span>Include ~30% True/False</span>
-        </label>
         <div id="qf-ob-mode-wrap" class="qf-ob-controls hidden">
           <label for="qf-ob-mode">Oral Biology Mode</label>
           <select id="qf-ob-mode" class="qf-tb-select">
@@ -572,11 +574,9 @@ SELF-CHECK BEFORE OUTPUT
     function syncSubjectVisibility() {
       const selectedSubject = savedSubjects.find((subject) => subject.id === selectedSubjectId);
       const isOral = isOralBiologySubject(selectedSubject);
-      const genericCount = toolbar.querySelector(".qf-tb-generic-count");
-      const genericTf = toolbar.querySelector(".qf-tb-generic-tf");
+      const genericRow = toolbar.querySelector(".qf-tb-generic-row");
 
-      setToolbarElementVisible(genericCount, !isOral);
-      setToolbarElementVisible(genericTf, !isOral);
+      setToolbarElementVisible(genericRow, !isOral);
       setToolbarElementVisible(obWrap, isOral);
       setToolbarElementVisible(obAddWrap, isOral && obMode.value === "single");
 
@@ -757,9 +757,10 @@ SELF-CHECK BEFORE OUTPUT
       }
     }
 
-    const top = Math.round(topNavBottom + 14);
-    const maxHeight = Math.floor(bottomBoundary - top - 10);
-    return { left, top, width, maxHeight };
+    const top = Math.round(topNavBottom + 6);
+    const rawAvailable = Math.floor(bottomBoundary - topNavBottom - 12);
+    const maxHeight = Math.max(120, rawAvailable);
+    return { left, top, width, maxHeight, rawAvailable };
   }
 
   let observedSidebar = null;
@@ -795,7 +796,7 @@ SELF-CHECK BEFORE OUTPUT
     }
 
     const slot = computeSidebarSlot(sidebar);
-    if (slot.maxHeight < 64) {
+    if (slot.rawAvailable < 64) {
       toolbar.classList.add("qf-sidebar-unavailable");
       toolbar.style.left = "";
       toolbar.style.top = "";

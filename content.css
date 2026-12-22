@@ -68,7 +68,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 9px;
+  min-height: 28px;
+  box-sizing: border-box;
+  padding: 5px 10px;
   border-bottom: 1px solid #2e323b;
   background: #1b1d22;
   user-select: none;
@@ -96,15 +98,16 @@
 .qf-tb-toggle {
   display: inline-flex;
   flex: 0 0 auto;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   align-items: center;
   justify-content: center;
+  padding: 0;
   border: 1px solid #2e323b;
-  border-radius: 6px;
+  border-radius: 5px;
   background: #24272e;
   color: #ffffff;
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1;
   cursor: pointer;
 }
@@ -114,17 +117,17 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   min-height: 0;
-  padding: 8px 9px;
+  padding: 8px;
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: #2e323b transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
 .qf-tb-body::-webkit-scrollbar { width: 4px; }
 .qf-tb-body::-webkit-scrollbar-track { background: transparent; }
-.qf-tb-body::-webkit-scrollbar-thumb { background: #2e323b; border-radius: 4px; }
+.qf-tb-body::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); border-radius: 999px; }
 #quizforge-toolbar.qf-collapsed .qf-tb-body { display: none; }
 
 .qf-tb-row {
@@ -137,18 +140,46 @@
   font-size: 11px;
 }
 .qf-tb-subject-row {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 3px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
 }
 .qf-tb-subject-row > label {
-  color: #ffffff;
+  flex-shrink: 0;
+  color: #9CA3AF;
+  font-size: 11px;
+  white-space: nowrap;
+}
+#quizforge-toolbar .qf-tb-subject-row .qf-tb-select {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.qf-tb-generic-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.qf-tb-qs-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.qf-tb-qs-group > label {
+  color: #9CA3AF;
   font-size: 11px;
   white-space: nowrap;
 }
 .qf-tb-input,
 .qf-tb-select {
-  min-height: 28px;
+  min-height: 26px;
   box-sizing: border-box;
   border: 1px solid #2e323b;
   border-radius: 7px;
@@ -157,9 +188,10 @@
   outline: none;
 }
 .qf-tb-input {
-  width: 54px;
-  padding: 4px 6px;
-  font-size: 11.5px;
+  width: 48px;
+  height: 26px;
+  padding: 0 6px;
+  font-size: 12px;
   font-weight: 600;
   text-align: center;
 }
@@ -167,9 +199,10 @@
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  padding: 4px 20px 4px 7px;
+  height: 28px;
+  padding: 0 8px;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
 }
 .qf-tb-input:focus,
 .qf-tb-select:focus {
@@ -180,11 +213,12 @@
 .qf-tb-check-label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
   color: #ffffff;
   font-size: 11px;
-  line-height: 1.25;
+  line-height: 1.2;
+  white-space: nowrap;
   cursor: pointer;
   user-select: none;
 }
@@ -200,7 +234,7 @@
   display: block;
   width: 100%;
   margin-bottom: -3px;
-  color: #ffffff;
+  color: #9CA3AF;
   font-size: 11px;
 }
 #quizforge-toolbar #qf-ob-mode {
@@ -209,7 +243,7 @@
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
-  padding-right: 20px;
+  padding-right: 18px;
 }
 #quizforge-toolbar .qf-run-row {
   display: flex;
@@ -222,7 +256,7 @@
 #quizforge-toolbar .qf-run-row > label {
   display: block;
   width: 100%;
-  color: #ffffff;
+  color: #9CA3AF;
   font-size: 11px;
   white-space: nowrap;
 }
@@ -238,13 +272,14 @@
   flex: 1 1 0;
   min-width: 0;
   width: 0;
+  height: 26px;
   box-sizing: border-box;
   text-align: center;
 }
 #quizforge-toolbar #qf-run-shuffle,
 .qf-tb-mini-btn {
-  height: 28px;
-  min-height: 28px;
+  height: 26px;
+  min-height: 26px;
   flex: 0 0 auto;
   width: auto;
   white-space: nowrap;
@@ -269,12 +304,13 @@
 
 .qf-tb-btn,
 .qf-launch-btn {
-  min-height: 32px;
+  height: 30px;
+  min-height: 30px;
   border: 1px solid #0099ff;
-  border-radius: 7px;
+  border-radius: 8px;
   background: #0099ff;
   color: #ffffff;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   transition: background-color 120ms ease, opacity 120ms ease;
@@ -282,16 +318,20 @@
 .qf-tb-btn {
   width: 100%;
   box-sizing: border-box;
-  padding: 6px 8px;
+  padding: 0 10px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 #quizforge-toolbar #qf-new-variant-btn {
   width: 100%;
+  height: 28px;
   min-height: 28px;
   box-sizing: border-box;
-  padding: 5px 8px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 8px;
 }
 .qf-tb-btn:hover,
 .qf-launch-btn:hover { background: #28a8ff; }
