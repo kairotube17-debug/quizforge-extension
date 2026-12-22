@@ -151,8 +151,7 @@
     const type = item.type === "tf" || (options.length === 2 && normalized.includes("true") && normalized.includes("false")) ? "tf" : "mcq";
     if (type === "tf") {
       const correct = options[0].toLowerCase() === "false" ? "False" : "True";
-      options.splice(0, options.length, "True", "False");
-      options[0] = correct === "True" ? "True" : "False";
+      options.splice(0, options.length, correct, correct === "True" ? "False" : "True");
     }
 
     const question = { type, q: type === "tf" ? stripTfPrefix(q) : q, o: options };

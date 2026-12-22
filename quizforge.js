@@ -228,17 +228,48 @@
     });
   }
 
+  function repairTrueFalseItem(item) {
+    if (!item || typeof item !== "object" || item.type === "essay") return item;
+    const rawOptions = Array.isArray(item.o) ? item.o : [];
+    if (rawOptions.length !== 2) return item;
+    const normalized = rawOptions.map((value) => String(value ?? "").trim().toLowerCase());
+    const first = normalized[0];
+    const second = normalized[1];
+    const isBool = (value) => value === "true" || value === "false";
+    if (!isBool(first) || !isBool(second)) return item;
+
+    if (first === second) {
+      const correctAnswer = first === "false" ? "False" : "True";
+      const oppositeAnswer = correctAnswer === "True" ? "False" : "True";
+      return {
+        ...item,
+        type: "tf",
+        o: [correctAnswer, oppositeAnswer]
+      };
+    }
+
+    if (item.type !== "tf") {
+      return {
+        ...item,
+        type: "tf"
+      };
+    }
+    return item;
+  }
+
   function normalizeLectureMissedQuestion(item) {
     if (!item || typeof item !== "object") return null;
-    const q = typeof item.q === "string" ? item.q.trim() : String(item.q ?? "").trim();
+    const repaired = repairTrueFalseItem(item);
+    const q = typeof repaired.q === "string" ? repaired.q.trim() : String(repaired.q ?? "").trim();
     if (!normalizeQuestionText(q)) return null;
-    const rawStreak = Number(item.streak);
+    const rawStreak = Number(repaired.streak);
     return {
+      ...(typeof repaired.type === "string" ? { type: repaired.type } : {}),
       q,
-      o: Array.isArray(item.o) ? item.o : [],
-      t: getQuestionTopic(item.t),
+      o: Array.isArray(repaired.o) ? repaired.o : [],
+      t: getQuestionTopic(repaired.t),
       streak: Number.isFinite(rawStreak) ? Math.min(3, Math.max(0, Math.floor(rawStreak))) : 0,
-      ...(typeof item.e === "string" ? { e: item.e } : {})
+      ...(typeof repaired.e === "string" ? { e: repaired.e } : {})
     };
   }
 
@@ -307,6 +338,7 @@
     const key = normalizeLectureTitle(lectureKey);
     if (!Array.isArray(subject.lectureMissed[key])) subject.lectureMissed[key] = [];
     const freshItem = normalizeLectureMissedQuestion({
+      ...(typeof question.type === "string" ? { type: question.type } : {}),
       q: question.q,
       o: question.originalO,
       t: question.t,
@@ -384,7 +416,7 @@
   }
 
   function normalizeWrongBankItem(item) {
-    const question = item && typeof item === "object" ? item : {};
+    const question = repairTrueFalseItem(item && typeof item === "object" ? item : {});
     const streak = Number(question.streak);
     const dueAt = Number(question.dueAt);
     const createdAt = getSafeTimestamp(question.createdAt);
@@ -409,7 +441,7 @@
         ...quiz,
         createdAt: quizCreatedAt,
         updatedAt: getSafeTimestamp(quiz.updatedAt, quizCreatedAt),
-        questions: Array.isArray(quiz.questions) ? quiz.questions : []
+        questions: Array.isArray(quiz.questions) ? quiz.questions.map(repairTrueFalseItem) : []
       };
     });
     const wrongBank = Array.isArray(subject.wrongBank) ? subject.wrongBank.map(normalizeWrongBankItem) : [];
@@ -574,6 +606,18 @@
     state.deletedQuizIds = syncMerge.normalizeTimestampMap(data[STORAGE_KEYS.DELETED_QUIZ_IDS]);
     state.deletedSubjectIds = syncMerge.normalizeTimestampMap(data[STORAGE_KEYS.DELETED_SUBJECT_IDS]);
     state.syncDeviceAcks = syncMerge.normalizeTimestampMap(data[STORAGE_KEYS.SYNC_DEVICE_ACKS]);
+    const hasCorruptedTf = (item) => {
+      const repaired = repairTrueFalseItem(item);
+      return repaired !== item;
+    };
+    const needsTfRepair = storedSubjects.some((subject) =>
+      (Array.isArray(subject?.quizzes) && subject.quizzes.some((quiz) =>
+        Array.isArray(quiz?.questions) && quiz.questions.some(hasCorruptedTf)
+      )) ||
+      (Array.isArray(subject?.wrongBank) && subject.wrongBank.some(hasCorruptedTf)) ||
+      (subject?.lectureMissed && typeof subject.lectureMissed === "object" && !Array.isArray(subject.lectureMissed) &&
+        Object.values(subject.lectureMissed).some((items) => Array.isArray(items) && items.some(hasCorruptedTf)))
+    );
     const needsLectureMissedBackfill = storedSubjects.some((subject) =>
       !subject?.lectureMissed || typeof subject.lectureMissed !== "object" || Array.isArray(subject.lectureMissed)
     );
@@ -602,16 +646,34 @@
         state.session.trackWrongAnswers = true;
         state.session.mode = "practice";
       }
+      state.session.questions = state.session.questions.map((question) => {
+        if (!question || typeof question !== "object" || question.type === "essay") return question;
+        const repaired = repairTrueFalseItem({ ...question, o: question.originalO });
+        if (repaired.type === "tf") {
+          const correctAnswer = repaired.o[0];
+          return {
+            ...question,
+            type: "tf",
+            originalO: repaired.o,
+            correctAnswer,
+            options: ["True", "False"],
+            ...(question.selectedAnswer !== null
+              ? { isCorrect: question.selectedAnswer === correctAnswer }
+              : {})
+          };
+        }
+        return question;
+      });
     }
     if (activeSession && !state.session) {
       storageRemove(STORAGE_KEYS.ACTIVE_SESSION).catch(() => {});
     }
-    if (needsLectureMissedBackfill) {
+    if (needsLectureMissedBackfill || needsTfRepair) {
       await storageSet({ [STORAGE_KEYS.SUBJECTS]: state.subjects }).catch((error) => {
         console.error("Unable to save per-lecture missed-question migration:", error);
       });
     }
-    if (needsTombstoneFilter || needsLectureMissedBackfill) {
+    if (needsTombstoneFilter || needsLectureMissedBackfill || needsTfRepair) {
       await saveState().catch((error) => {
         console.error("Unable to apply saved deletion tombstones:", error);
       });
@@ -1740,7 +1802,10 @@
   }) {
     const preparedQuestions = mode === "retry"
       ? rawQuestions.map(normalizeWrongBankItem).filter((item) => item.o.length >= 2)
-      : rawQuestions.map((item) => ({ ...item, t: getQuestionTopic(item.t) }));
+      : rawQuestions.map((item) => {
+        const repaired = repairTrueFalseItem(item);
+        return { ...repaired, t: getQuestionTopic(repaired.t) };
+      });
     if (preparedQuestions.length === 0) {
       showToast("No valid questions are available to start this quiz.");
       return;
@@ -2133,8 +2198,9 @@
       if (!Array.isArray(subject.wrongBank)) subject.wrongBank = [];
       const index = subject.wrongBank.findIndex((item) => getWrongBankQuestionId(item) === questionId);
       const existing = index === -1 ? {} : normalizeWrongBankItem(subject.wrongBank[index]);
-      const wrongItem = {
+      const repairedWrong = repairTrueFalseItem({
         ...existing,
+        ...(typeof question.type === "string" ? { type: question.type } : {}),
         q: question.q,
         o: question.originalO,
         ...(typeof question.e === "string" ? { e: question.e } : {}),
@@ -2143,7 +2209,8 @@
         dueAt: now,
         nextReview: now,
         updatedAt: now
-      };
+      });
+      const wrongItem = repairedWrong;
       if (index === -1) subject.wrongBank.push(wrongItem);
       else subject.wrongBank[index] = wrongItem;
       wrongBankUpdated = true;
@@ -2289,6 +2356,7 @@
         subjectId: session.subjectId,
         title: `${session.title} (Retry Wrong)`,
         rawQuestions: retryQuestions.map((m) => ({
+          ...(typeof m.type === "string" ? { type: m.type } : {}),
           q: m.q,
           o: m.originalO,
           ...(typeof m.e === "string" ? { e: m.e } : {}),
