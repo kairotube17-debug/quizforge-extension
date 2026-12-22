@@ -493,9 +493,9 @@ SELF-CHECK BEFORE OUTPUT
         <div id="qf-ob-mode-wrap" class="qf-ob-controls hidden">
           <label for="qf-ob-mode">Oral Biology Mode</label>
           <select id="qf-ob-mode" class="qf-tb-select">
-            <option value="single">Single Lecture (20 MCQ + 10 T/F)</option>
+            <option value="single">Single Lecture (20/10)</option>
             <option value="chapter">Full Chapter (50 + 2 Comp.)</option>
-            <option value="final">Mock Final Exam (40 Marks)</option>
+            <option value="final">Mock Final (40 Marks)</option>
           </select>
           <label id="qf-ob-add-wrap" class="qf-tb-check-label">
             <input id="qf-ob-add-comparison" type="checkbox" />
@@ -787,14 +787,13 @@ SELF-CHECK BEFORE OUTPUT
     const nextTop = `${slot.top}px`;
     const nextWidth = `${slot.width}px`;
     const nextMaxHeight = `${slot.maxHeight}px`;
-    const nextHeight = isCollapsed ? "" : nextMaxHeight;
     if (toolbar.style.left !== nextLeft) toolbar.style.left = nextLeft;
     if (toolbar.style.top !== nextTop) toolbar.style.top = nextTop;
     if (toolbar.style.right !== "auto") toolbar.style.right = "auto";
     if (toolbar.style.bottom !== "auto") toolbar.style.bottom = "auto";
     if (toolbar.style.width !== nextWidth) toolbar.style.width = nextWidth;
     if (toolbar.style.maxHeight !== nextMaxHeight) toolbar.style.maxHeight = nextMaxHeight;
-    if (toolbar.style.height !== nextHeight) toolbar.style.height = nextHeight;
+    if (toolbar.style.height !== "") toolbar.style.height = "";
 
     const headerEl = toolbar.querySelector(".qf-tb-header");
     const bodyEl = toolbar.querySelector(".qf-tb-body");

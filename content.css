@@ -9,10 +9,11 @@
   display: flex;
   flex-direction: column;
   width: 204px;
+  height: auto;
   box-sizing: border-box;
   overflow: hidden;
   border: 1px solid #2e323b;
-  border-radius: 12px;
+  border-radius: 14px;
   background: #131417;
   color: #ffffff;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
@@ -70,7 +71,7 @@
   gap: 8px;
   min-height: 28px;
   box-sizing: border-box;
-  padding: 5px 10px;
+  padding: 10px 12px;
   border-bottom: 1px solid #2e323b;
   background: #1b1d22;
   user-select: none;
@@ -118,9 +119,9 @@
   flex: 1 1 auto;
   flex-direction: column;
   justify-content: flex-start;
-  gap: 6px;
+  gap: 12px;
   min-height: 0;
-  padding: 8px;
+  padding: 12px;
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -132,8 +133,10 @@
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
-  gap: 6px;
-  margin-top: auto;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 #quizforge-toolbar.qf-collapsed .qf-tb-body { display: none; }
 
@@ -162,21 +165,22 @@
   flex: 1;
   width: 0;
   min-width: 0;
-  height: 28px;
-  min-height: 28px;
-  padding: 0 8px;
-  font-size: 12px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 13px;
+  border-radius: 9px;
 }
 .qf-tb-generic-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
 }
 .qf-tb-qs-group {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex-shrink: 0;
 }
 .qf-tb-qs-group > label {
@@ -186,35 +190,38 @@
 }
 .qf-tb-input,
 .qf-tb-select {
-  min-height: 26px;
+  min-height: 34px;
   box-sizing: border-box;
   border: 1px solid #2e323b;
-  border-radius: 7px;
+  border-radius: 8px;
   background: #1b1d22;
   color: #ffffff;
   outline: none;
 }
 .qf-tb-input {
-  width: 48px;
-  height: 26px;
-  padding: 0 6px;
-  font-size: 12px;
+  width: 56px;
+  height: 34px;
+  padding: 0 8px;
+  font-size: 12.5px;
   font-weight: 600;
   text-align: center;
+  border-radius: 8px;
 }
 .qf-tb-select {
   width: 100%;
   min-width: 0;
   max-width: 100%;
-  height: 28px;
-  padding: 0 8px;
+  height: 36px;
+  padding: 0 10px;
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
+  border-radius: 9px;
 }
 .qf-tb-input:focus,
 .qf-tb-select:focus {
-  border-color: #0099ff;
-  outline: 2px solid rgba(0, 153, 255, 0.25);
+  outline: none;
+  border-color: #0099FF;
+  box-shadow: 0 0 0 2px rgba(0, 153, 255, 0.25);
 }
 
 .qf-tb-check-label {
@@ -232,7 +239,7 @@
 #quizforge-toolbar .qf-ob-controls {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
@@ -240,7 +247,7 @@
 #quizforge-toolbar .qf-ob-controls > label[for="qf-ob-mode"] {
   display: block;
   width: 100%;
-  margin-bottom: -3px;
+  margin-bottom: -2px;
   color: #9CA3AF;
   font-size: 11px;
 }
@@ -249,9 +256,13 @@
   width: 100% !important;
   min-width: 0;
   max-width: 100%;
+  height: 36px;
+  min-height: 36px;
   box-sizing: border-box;
-  padding: 0 4px 0 6px;
-  font-size: 11px;
+  padding-left: 10px;
+  padding-right: 26px;
+  font-size: 12px;
+  border-radius: 9px;
 }
 
 .qf-tb-check-label input[type="checkbox"] {
@@ -265,13 +276,13 @@
 
 .qf-tb-btn,
 .qf-launch-btn {
-  height: 30px;
-  min-height: 30px;
+  height: 36px;
+  min-height: 36px;
   border: 1px solid #0099ff;
-  border-radius: 8px;
+  border-radius: 9px;
   background: #0099ff;
   color: #ffffff;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: background-color 120ms ease, opacity 120ms ease;
@@ -286,13 +297,13 @@
 }
 #quizforge-toolbar #qf-new-variant-btn {
   width: 100%;
-  height: 28px;
-  min-height: 28px;
+  height: 34px;
+  min-height: 34px;
   box-sizing: border-box;
   padding: 0 10px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
-  border-radius: 8px;
+  border-radius: 9px;
 }
 .qf-tb-btn:hover,
 .qf-launch-btn:hover { background: #28a8ff; }
@@ -349,9 +360,16 @@
   line-height: 1.2;
 }
 
-#quizforge-toolbar button:focus-visible,
-#quizforge-toolbar input:focus-visible,
+#quizforge-toolbar select:focus,
+#quizforge-toolbar input:focus,
+#quizforge-toolbar button:focus,
 #quizforge-toolbar select:focus-visible,
+#quizforge-toolbar input:focus-visible,
+#quizforge-toolbar button:focus-visible {
+  outline: none;
+  border-color: #0099FF;
+  box-shadow: 0 0 0 2px rgba(0, 153, 255, 0.25);
+}
 .qf-launch-btn:focus-visible {
   outline: 2px solid #0099ff;
   outline-offset: 2px;
