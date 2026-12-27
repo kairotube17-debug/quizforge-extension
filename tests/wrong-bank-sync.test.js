@@ -108,3 +108,30 @@ test("3. Wrong answer at 2/3 or 1/3 preserves streak instead of resetting to 0",
   assert.equal(preserveStreak(1), 1);
   assert.equal(preserveStreak(0), 0);
 });
+
+test("4. retry mode sets question.lectureMasteryStreak/lectureGraduated and Retry Wrong uses mastery tracking", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const src = fs.readFileSync(path.join(__dirname, "..", "quizforge.js"), "utf8");
+
+  assert.match(
+    src,
+    /if\s*\(\s*session\.mode\s*===\s*"lecture-missed"\s*\|\|\s*session\.mode\s*===\s*"retry"\s*\)\s*\{\s*if\s*\(\s*!masteryIndicator\s*\)/,
+    "renderPlayer should show .lecture-mastery-pill in both lecture-missed and retry modes"
+  );
+  assert.match(
+    src,
+    /else\s+if\s*\(\s*session\.mode\s*===\s*"retry"\s*\)[\s\S]*?question\.lectureMasteryStreak\s*=\s*normalizedItem\.streak;[\s\S]*?question\.lectureGraduated\s*=\s*normalizedItem\.streak\s*>=\s*3;[\s\S]*?question\.lectureMasteryStreak\s*=\s*preservedStreak;[\s\S]*?question\.lectureGraduated\s*=\s*false;/,
+    "recordQuestionAnswer should update lectureMasteryStreak and lectureGraduated on both correct and wrong answers in retry mode"
+  );
+  assert.match(
+    src,
+    /const\s+useMasteryTracking\s*=\s*Boolean\(\s*session\.trackWrongAnswers\s*\|\|\s*session\.mode\s*===\s*"retry"\s*\)/,
+    "resultsRetryWrongBtn should enable mastery tracking for tracked quizzes and retry sessions"
+  );
+  assert.match(
+    src,
+    /mode:\s*useMasteryTracking\s*\?\s*"retry"\s*:\s*"practice"/,
+    "resultsRetryWrongBtn should use retry when tracked without lectureKey, and practice for pure untracked drills"
+  );
+});

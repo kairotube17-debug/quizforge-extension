@@ -2827,7 +2827,7 @@
     els.questionTypeBadge.textContent = getQuestionBadgeLabel(current);
     const questionMeta = els.questionCard.querySelector(".question-meta");
     let masteryIndicator = questionMeta.querySelector(".lecture-mastery-pill");
-    if (session.mode === "lecture-missed") {
+    if (session.mode === "lecture-missed" || session.mode === "retry") {
       if (!masteryIndicator) {
         masteryIndicator = document.createElement("span");
         masteryIndicator.className = "lecture-mastery-pill";
@@ -3208,18 +3208,44 @@
       session.mode === "lecture-missed" || retryQuestions.length === 0
     );
     els.resultsRetryWrongBtn.onclick = () => {
-      startQuizSession({
-        subjectId: session.subjectId,
-        title: `${session.title} (Retry Wrong)`,
-        rawQuestions: retryQuestions.map((m) => ({
+      const useMasteryTracking = Boolean(session.trackWrongAnswers || session.mode === "retry");
+      const subject = useMasteryTracking
+        ? state.subjects.find((item) => item.id === session.subjectId)
+        : null;
+      const rawQuestions = retryQuestions.map((m) => {
+        const base = {
           ...(typeof m.type === "string" ? { type: m.type } : {}),
           q: m.q,
           o: m.originalO,
           ...(typeof m.e === "string" ? { e: m.e } : {}),
           ...(Object.prototype.hasOwnProperty.call(m, "t") ? { t: m.t } : {})
-        })),
-        mode: "practice"
+        };
+        if (useMasteryTracking && subject) {
+          const existing = (session.lectureKey
+            ? findLectureMissedQuestion(subject, session.lectureKey, base)
+            : null) || findMatchingWrongBankItem(subject, base);
+          const streak = existing ? Math.min(3, Math.max(0, Number(existing.streak) || 0)) : 0;
+          base.streak = streak;
+        }
+        return base;
       });
+      if (useMasteryTracking && session.lectureKey) {
+        startQuizSession({
+          subjectId: session.subjectId,
+          title: `${session.title} (Retry Wrong)`,
+          rawQuestions,
+          mode: "lecture-missed",
+          lectureKey: session.lectureKey,
+          lectureTitle: session.lectureTitle
+        });
+      } else {
+        startQuizSession({
+          subjectId: session.subjectId,
+          title: `${session.title} (Retry Wrong)`,
+          rawQuestions,
+          mode: useMasteryTracking ? "retry" : "practice"
+        });
+      }
     };
 
     const resultsActions = els.resultsRetryWrongBtn.parentElement;

@@ -218,3 +218,21 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 15 — Mastery Pill & Tracking in `retry` Mode and `Retry Wrong`
+- **Date:** 2026-12-27
+- **Goal:** Show live `Mastery: X/3` pill in both `lecture-missed` and `retry` modes, and make `Retry Wrong` on the Results screen carry real current `streak` and use mastery tracking for tracked quizzes and Wrong-Bank retries.
+- **Change:**
+  1. `quizforge.js` (`renderPlayer`): Rendered `.lecture-mastery-pill` whenever `session.mode === "lecture-missed" || session.mode === "retry"`.
+  2. `quizforge.js` (`renderResults` / `resultsRetryWrongBtn`): Enabled mastery tracking when `session.trackWrongAnswers || session.mode === "retry"`, hydrating each missed question's real `streak` from `findLectureMissedQuestion` / `findMatchingWrongBankItem`; launches `lecture-missed` if `session.lectureKey` exists, otherwise `retry`. Pure untracked drills remain `practice`.
+  3. `tests/wrong-bank-sync.test.js`: Added test #4 verifying `retry` mode mastery tracking and `resultsRetryWrongBtn` behavior.
+  4. `D:\Ai Projects\Tools\WebDesignTools\verify-quizforge.mjs`: Added Desktop & Mobile assertions and screenshots for `.lecture-mastery-pill` (`Mastery: 0/3`) in both `retry` and `lecture-missed` modes.
+  5. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v8"`.
+- **Environment:** Windows PowerShell / Node.js / Playwright (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax check, unit tests, and Desktop/Mobile visual checks pass with zero errors and zero overflow.
+- **Actual:** `node --check quizforge.js sw.js` exited 0; `node --test tests/*.test.js` passed (6/6); `verify-quizforge.mjs` passed all Desktop & Mobile assertions with 0 console/page errors and 0 horizontal overflow.
+- **Root Cause:** `renderPlayer()` only showed `.lecture-mastery-pill` in `lecture-missed` mode, and `resultsRetryWrongBtn` always launched `mode: "practice"` without current `streak`.
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A

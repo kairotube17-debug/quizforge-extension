@@ -23,7 +23,7 @@ QuizForge is a dual-mode academic quiz tool:
 | `sync-merge.js` | `QuizForgeSyncMerge` (`mergeTimedItems`, `mergeQuizItems`, `filterTombstonedData`, `mergeTimestampMaps`, `pruneAcknowledgedTombstones`, `TOMBSTONE_RETENTION_MS` = 30 days). |
 | `app.webmanifest` | PWA manifest (`start_url: ./quizforge.html`, `display: standalone`, `portrait`, icons `192`/`512`). |
 | `index.html` | Redirect shim to `./quizforge.html`. |
-| `sw.js` | Service Worker (`quizforge-pwa-v7`) caching `APP_ASSETS` (including `./index.html` and `./theme-init.js`) with network-first fetch fallback. |
+| `sw.js` | Service Worker (`quizforge-pwa-v8`) caching `APP_ASSETS` (including `./index.html` and `./theme-init.js`) with network-first fetch fallback. |
 | `icons/` | `icon16.png`, `icon48.png`, `icon128.png` (extension), `icon-192.png`, `icon-512.png` (PWA). |
 | `tests/sync-merge.test.js` | Unit tests for `sync-merge.js` (not executed in this docs pass). |
 | `README.md` | Existing project readme (stale relative to recent changes). |
