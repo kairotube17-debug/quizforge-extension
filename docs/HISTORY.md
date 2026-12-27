@@ -1,0 +1,87 @@
+# QuizForge — Attempt & Change History
+
+> Recorded strictly from verified `git log` and on-disk state. Unknown fields are marked `unknown`.
+
+## Entry 1 — Initial Commit
+- **Date:** 2026-12-14
+- **Goal:** Create the QuizForge Chrome Extension (MV3).
+- **Change:** Initial commit (`manifest.json`, `background.js`, `content.js`, `content.css`, `parser.js`, `quizforge.html`, `quizforge.js`, `styles.css`, `icons/`).
+- **Environment:** Chrome MV3 / AI Studio
+- **Expected:** Working extension skeleton for generating and practicing quizzes.
+- **Actual:** Committed to local git repository.
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `e2d42d6`
+- **What Must Change Before Retrying:** N/A
+
+## Entry 2 — Two-Way GitHub Gist Sync & PWA Support
+- **Date:** 2026-12-14
+- **Goal:** Add localStorage fallback, GitHub Gist two-way sync, and Android PWA installability.
+- **Change:** Commits `f34d00e`, `9adc89f`, `208dd1d`, `501a23b`, `194bc10`, `c0c7c0a` (`quizforge.js`, `app.webmanifest`, `sw.js`, `index.html`).
+- **Environment:** Chrome MV3 / PWA
+- **Expected:** Sync across devices via Gist and installable standalone PWA.
+- **Actual:** Committed; runtime sync/offline behavior not re-verified in this docs pass.
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `9adc89f`
+- **What Must Change Before Retrying:** N/A
+
+## Entry 3 — Resilient JSON Repair & On-Demand Extraction
+- **Date:** 2026-12-14
+- **Goal:** Fix AI Studio DOM freezes and fragile JSON parsing.
+- **Change:** `parser.js` and `content.js` (per-object JSON repair, scroll-on-demand extraction).
+- **Environment:** Chrome MV3 / AI Studio
+- **Expected:** Reliable quiz extraction without freezing the tab.
+- **Actual:** Committed.
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `671181a`
+- **What Must Change Before Retrying:** N/A
+
+## Entry 4 — Oral Biology Prompts & Gist Tombstone Fix
+- **Date:** 2026-12-17
+- **Goal:** Add Oral Biology exam prompts, comparison essay support, and prevent deleted quiz resurrection during Gist sync.
+- **Change:** `content.js`, `parser.js`, `sync-merge.js`, `quizforge.js` (commits `a487280`, `fd50a0e`, `766db50`, `2c3cd88`, `0be7ad3`).
+- **Environment:** Chrome MV3 / AI Studio / PWA
+- **Expected:** Oral Biology modes and tombstone-safe Gist merging.
+- **Actual:** Committed.
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `fd50a0e`
+- **What Must Change Before Retrying:** N/A
+
+## Entry 5 — Left-Sidebar Docking & T/F Retry Fix
+- **Date:** 2026-12-22
+- **Goal:** Dock toolbar in AI Studio left sidebar, default model to Helium, fix Oral Biology overflow, and fix duplicated T/F options on missed retry.
+- **Change:** `content.js`, `content.css`, `quizforge.js` (commits `8fbf90c`, `47fdafd`, `2e3ea8e`, `4a4625b`, `e8146e8`, `cb8659f`).
+- **Environment:** Chrome MV3 / AI Studio
+- **Expected:** Clean sidebar toolbar without clipping and correct T/F retry rendering.
+- **Actual:** Committed.
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `cb8659f`
+- **What Must Change Before Retrying:** N/A
+
+## Entry 6 — Existing Uncommitted Working Tree Changes
+- **Date:** unknown
+- **Goal:** unknown
+- **Change:** Modified `content.js`, `parser.js`, `quizforge.html`, `quizforge.js`, `styles.css`; untracked `theme-init.js`.
+- **Environment:** unknown
+- **Expected:** unknown
+- **Actual:** Present in working tree prior to this documentation task; left untouched per safety rules.
+- **Root Cause:** unknown
+- **Status:** `Unknown`
+- **Commit:** `uncommitted`
+- **What Must Change Before Retrying:** Review and test uncommitted changes before committing them.
+
+## Entry 7 — Baseline Project Memory Documentation
+- **Date:** 2026-12-27
+- **Goal:** Verify codebase on disk and create persistent project memory files without modifying runtime code.
+- **Change:** Added `FLOORPLAN.md`, `docs/HISTORY.md`, and `AGENTS.md` (strictly < 25 lines).
+- **Environment:** Windows PowerShell / local git repo (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Accurate documentation committed locally with zero secrets and zero runtime code changes.
+- **Actual:** Created `FLOORPLAN.md`, `docs/HISTORY.md`, and `AGENTS.md`; uncommitted runtime files untouched.
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `HEAD` (see latest local commit after this entry)
+- **What Must Change Before Retrying:** N/A

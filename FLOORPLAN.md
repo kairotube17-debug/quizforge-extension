@@ -1,0 +1,85 @@
+# QuizForge — Architecture Floorplan
+
+> Last updated: 2026-12-27 (verified directly from source files in `D:\Ai Projects\QuizForge\quizforge-extension`).
+
+## 1. Project Overview
+QuizForge is a dual-mode academic quiz tool:
+- **Chrome Extension (Manifest V3)**: Integrates into Google AI Studio (`https://aistudio.google.com/*`) with a docked left-sidebar toolbar, prompt builders (standard + Oral Biology exam modes + New Variant), automatic Helium model selection, resilient JSON extraction, and one-click handoff into the full-page quiz app.
+- **Standalone / PWA Quiz App**: `quizforge.html` (with `index.html` redirect, `app.webmanifest`, and `sw.js`) runs independently using `localStorage` fallback and optional two-way GitHub Gist cloud sync.
+
+## 2. Files & Roles
+
+| Path | Role |
+|---|---|
+| `manifest.json` | MV3 manifest (`QuizForge` v1.0.0), permissions, host permissions, background SW, content scripts (`parser.js`, `content.js`, `content.css`). |
+| `background.js` | MV3 service worker: `openOrFocusQuizForge()`, `chrome.action.onClicked`, `chrome.runtime.onMessage` (`OPEN_QUIZFORGE`). |
+| `parser.js` | `QuizForgeParser` (`parseQuizJson`, `parseQuizJsonWithDiagnostic`, `repairJson`, `parseBalancedObject`, `normalizeItem`, `stripTfPrefix`) supporting `mcq`, `tf`, and `essay`. |
+| `content.js` | AI Studio content script: `injectToolbar()`, `setupSidebarDockingAndOverlayGuard()`, `findLeftSidebar()`, `computeSidebarSlot()`, `tryAutoSelectHelium()`, `buildQuizPrompt()`, `buildOralBiologySinglePrompt()`, `buildOralBiologyChapterPrompt()`, `buildOralBiologyFinalPrompt()`, `NEW_VARIANT_PROMPT`, `tryInjectTurnButton()`, `extractAfterRender()`, `saveAndOpenQuiz()`. |
+| `content.css` | Styles for the docked left-sidebar toolbar and inline AI Studio turn buttons. |
+| `quizforge.html` | Full-page quiz app shell (6 themes, sidebar navigation, player, results, sync & settings modals). |
+| `theme-init.js` | Early synchronous theme initializer (reads `quizforge_theme` from `localStorage`, sets `data-theme` and `theme-color` meta). Supports `midnight`, `oled`, `nordic`, `forest`, `he-slide`, `light`. |
+| `styles.css` | Complete CSS for `quizforge.html` across all 6 themes and mobile layouts. |
+| `quizforge.js` | Core app logic: `loadStorage()`, `saveState()`, `openPendingQuizModal()`, `getLectureGroups()`, `startQuizSession()`, `renderPlayer()`, `recordQuestionAnswer()`, `finishQuizSession()`, `renderResults()`, `copyBoosterPrompt()`, `Streak` & `StreakSettings`, `triggerAutoBackup()`, `syncNow()`, `pushCloudData()`, `mergeSubjectData()`, `mergeLectureMissedMaps()`. |
+| `sync-merge.js` | `QuizForgeSyncMerge` (`mergeTimedItems`, `mergeQuizItems`, `filterTombstonedData`, `mergeTimestampMaps`, `pruneAcknowledgedTombstones`, `TOMBSTONE_RETENTION_MS` = 30 days). |
+| `app.webmanifest` | PWA manifest (`start_url: ./quizforge.html`, `display: standalone`, `portrait`, icons `192`/`512`). |
+| `index.html` | Redirect shim to `./quizforge.html`. |
+| `sw.js` | Service Worker (`quizforge-pwa-v3`) caching `APP_ASSETS` with network-first fetch fallback. |
+| `icons/` | `icon16.png`, `icon48.png`, `icon128.png` (extension), `icon-192.png`, `icon-512.png` (PWA). |
+| `tests/sync-merge.test.js` | Unit tests for `sync-merge.js` (not executed in this docs pass). |
+| `README.md` | Existing project readme (stale relative to recent changes). |
+| `repomix-output.xml` | Generated repo bundle (stale/large; not updated in this pass). |
+| `review_bundle.txt` | Ignored local review bundle (listed in `.gitignore`). |
+| `.gitignore` | Ignores `.env`, `Thumbs.db`, `.DS_Store`, `review_bundle.txt`. |
+
+## 3. Architecture & Communication Flow
+1. **AI Studio -> Extension Storage -> Quiz App**:
+   `content.js` + `parser.js` -> `chrome.storage.local` (`pendingQuiz`, `subjects`, `lastSelectedSubjectId`, `oralBiologyMode`) -> `chrome.runtime.sendMessage({ type: "OPEN_QUIZFORGE" })` -> `background.js` (`openOrFocusQuizForge()`) -> `quizforge.html` + `quizforge.js` (`openPendingQuizModal()`).
+2. **Live Sync Between Tabs**:
+   `chrome.storage.onChanged` keeps `quizforge.js` and `content.js` synchronized on subject/mode updates.
+
+## 4. Permissions & Host Access (`manifest.json`)
+- **Permissions**:
+  - `storage`: persist subjects, quizzes, pending quiz, active session, sync metadata, and preferences.
+  - `tabs`: query/focus/create the `quizforge.html` tab.
+  - `unlimitedStorage`: allow large quiz banks without quota failures.
+  - `downloads`: write auto-backup JSON to `QuizForge/quizforge-autobackup.json`.
+- **Host Permissions**:
+  - `https://aistudio.google.com/*`: inject `parser.js`, `content.js`, `content.css`.
+  - `https://api.github.com/*`: GitHub Gist API read/write for cloud sync.
+  - `https://gist.githubusercontent.com/*`: fetch raw Gist sync payload (`quizforge-sync.json`).
+
+## 5. Storage, Backups & GitHub Gist Sync
+- **`chrome.storage.local` keys**: `subjects`, `pendingQuiz`, `activeSession`, `autoBackupEnabled`, `gistId`, `githubToken`, `deletedQuizIds`, `deletedSubjectIds`, `syncDeviceAcks`, `lastSelectedSubjectId`, `oralBiologyMode`.
+- **`localStorage` keys**: `quizforge_theme`, `quizforge_streak_settings`, plus JSON fallback copies of storage keys when running outside the extension (PWA/standalone mode).
+- **Auto-Backup**: `triggerAutoBackup()` calls `chrome.downloads.download` to overwrite `QuizForge/quizforge-autobackup.json` using a `data:application/json;charset=utf-8,...` URL.
+- **GitHub Gist Two-Way Sync**: `syncNow()` and `pushCloudData()` sync `quizforge-sync.json` via GitHub Gist API using `QuizForgeSyncMerge` tombstone filtering (`deletedQuizIds`, `deletedSubjectIds`, `syncDeviceAcks`, 30-day retention).
+
+## 6. How to Run & Test
+- **Chrome Extension (MV3)**: Open `chrome://extensions/`, enable Developer mode, click **Load unpacked**, select `D:\Ai Projects\QuizForge\quizforge-extension`. Open `https://aistudio.google.com/` to test toolbar injection/extraction and click the toolbar icon to open `quizforge.html`.
+- **PWA / Standalone**: Serve `D:\Ai Projects\QuizForge\quizforge-extension` over HTTP(S) and open `index.html` or `quizforge.html` to test `app.webmanifest` and `sw.js`.
+
+## 7. Current Status
+- **Verified on disk**: All core files, `icons/`, `.git` history (50+ commits up to `cb8659f` on 2026-12-22), and uncommitted local changes (`content.js`, `parser.js`, `quizforge.html`, `quizforge.js`, `styles.css`, untracked `theme-init.js`).
+- **Unverified runtime areas**: Extension loading in Chrome, live AI Studio DOM injection/extraction, GitHub Gist sync round-trip, PWA offline caching, and `tests/sync-merge.test.js` were NOT executed during this documentation pass.
+
+## 8. Known Issues & Technical Debt
+- `content.js`: duplicate `setCountForSubject(subjectId)` definition (lines 287 and 338).
+- `content.js`: unused `findLatestQuiz()` function (line 1102).
+- `content.js`: `#qf-ob-mode-wrap` uses class `hidden` (line 493) while toggle helpers use `.qf-hidden` (line 562).
+- `content.js`: `setStatus()` message uses `n` in Oral Biology mode (line 616).
+- `quizforge.js`: `mergeSubjectData()` overwrites `lectureMissed` with `latest.lectureMissed` (line 1282) instead of merging via `mergeLectureMissedMaps()`.
+- `quizforge.js`: `triggerAutoBackup()` uses a `data:application/json;charset=utf-8,...` URL (line 1040).
+- `quizforge.js`: `githubToken` is stored in plaintext in `chrome.storage.local` / `localStorage` fallback.
+- `sw.js`: `APP_ASSETS` (`quizforge-pwa-v3`) omits `./theme-init.js` and `./index.html`.
+- `README.md` and `repomix-output.xml` are stale relative to recent commits.
+
+## 9. Attempt Index (see `docs/HISTORY.md`)
+- `e2d42d6` (2026-12-14) — Initial commit: QuizForge Chrome Extension (`Success`)
+- `9adc89f` (2026-12-14) — Add automatic two-way GitHub Gist cloud sync (`Success`)
+- `208dd1d`–`c0c7c0a` (2026-12-14) — Android PWA setup, fullscreen display, status bar theme color (`Success`)
+- `671181a` (2026-12-14) — Resilient per-object JSON repair & scroll-on-demand extraction (`Success`)
+- `a487280` (2026-12-17) — Oral Biology exam prompts & comparison essay support (`Success`)
+- `fd50a0e` (2026-12-17) — Fix deleted quiz resurrection during Gist sync merge (`Success`)
+- `8fbf90c`–`cb8659f` (2026-12-22) — Left-sidebar docking, Helium default, Oral Biology overflow & T/F retry fix (`Success`)
+- `uncommitted` (unknown) — Local edits to `content.js`, `parser.js`, `quizforge.html`, `quizforge.js`, `styles.css`, `theme-init.js` (`Unknown`)
+- `docs-baseline` (2026-12-27) — Created `FLOORPLAN.md`, `docs/HISTORY.md`, `AGENTS.md` (`Success`)
