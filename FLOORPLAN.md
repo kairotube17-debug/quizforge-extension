@@ -23,7 +23,7 @@ QuizForge is a dual-mode academic quiz tool:
 | `sync-merge.js` | `QuizForgeSyncMerge` (`mergeTimedItems`, `mergeQuizItems`, `filterTombstonedData`, `mergeTimestampMaps`, `pruneAcknowledgedTombstones`, `TOMBSTONE_RETENTION_MS` = 30 days). |
 | `app.webmanifest` | PWA manifest (`start_url: ./quizforge.html`, `display: standalone`, `portrait`, icons `192`/`512`). |
 | `index.html` | Redirect shim to `./quizforge.html`. |
-| `sw.js` | Service Worker (`quizforge-pwa-v13`) caching `APP_ASSETS` (including `./index.html`, `./theme-init.js`, `./streak-animations.css`, `./streak-animations.js`, and all `assets/sprites/.../*.png` frames + `manifest.json`) with network-first fetch fallback. |
+| `sw.js` | Service Worker (`quizforge-pwa-v14`) caching `APP_ASSETS` (including `./index.html`, `./theme-init.js`, `./streak-animations.css`, `./streak-animations.js`, and all `assets/sprites/.../*.png` frames + `manifest.json`) with network-first fetch fallback. |
 | `streak-animations.js` | `QuizForgeStreakAnimations` — Real Game Sprite Edition (Mario SMW, Hulk SNES, Spider-Man Arcade, Goku 3DS) loaded locally from `assets/sprites/` with `ctx.imageSmoothingEnabled = false` and WAAPI DOM card physics. |
 | `assets/sprites/` | Local offline transparent PNG sprite frames (`mario/`, `hulk/`, `spidey/`, `goku/`) + `manifest.json`. |
 | `streak-animations.css` | GPU-only (`transform`, `opacity`), non-blocking (`pointer-events: none`), theme-aware styles for `.qf-sk-overlay`, pixel plates, modern badges, focus edge glow, mobile safe-area offsets, and `prefers-reduced-motion`. |

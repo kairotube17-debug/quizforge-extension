@@ -1,63 +1,87 @@
 {
   "mario": {
     "coin1": {
-      "w": 8,
+      "w": 16,
       "h": 16,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/mario/coin1.png"
     },
     "coin2": {
-      "w": 8,
+      "w": 16,
       "h": 16,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/mario/coin2.png"
     },
     "coin3": {
       "w": 16,
       "h": 16,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/mario/coin3.png"
     },
     "coin4": {
       "w": 16,
       "h": 16,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/mario/coin4.png"
     },
     "idle": {
-      "w": 27,
-      "h": 33,
+      "w": 15,
+      "h": 28,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/mario/idle.png"
     },
     "jump": {
       "w": 16,
       "h": 30,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/mario/jump.png"
     },
     "qblock-empty": {
       "w": 16,
       "h": 16,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/mario/qblock-empty.png"
     },
     "qblock": {
       "w": 16,
       "h": 16,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/mario/qblock.png"
     },
     "run1": {
-      "w": 30,
-      "h": 42,
+      "w": 16,
+      "h": 29,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/mario/run1.png"
     },
     "run2": {
       "w": 16,
       "h": 31,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/mario/run2.png"
     },
     "run3": {
       "w": 16,
       "h": 29,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/mario/run3.png"
     },
     "victory": {
       "w": 15,
       "h": 28,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/mario/victory.png"
     }
   },
@@ -65,21 +89,29 @@
     "drop": {
       "w": 120,
       "h": 123,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/hulk/drop.png"
     },
     "roar": {
       "w": 65,
       "h": 105,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/hulk/roar.png"
     },
     "smash1": {
-      "w": 64,
-      "h": 88,
+      "w": 120,
+      "h": 123,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/hulk/smash1.png"
     },
     "smash2": {
       "w": 79,
       "h": 100,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/hulk/smash2.png"
     }
   },
@@ -87,16 +119,22 @@
     "land": {
       "w": 110,
       "h": 96,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/spidey/land.png"
     },
     "swing": {
       "w": 103,
       "h": 94,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/spidey/swing.png"
     },
     "webshoot": {
       "w": 106,
       "h": 95,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/spidey/webshoot.png"
     }
   },
@@ -104,16 +142,22 @@
     "charge": {
       "w": 105,
       "h": 106,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/goku/charge.png"
     },
     "fire": {
       "w": 105,
       "h": 106,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/goku/fire.png"
     },
     "idle": {
       "w": 105,
       "h": 106,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
       "src": "assets/sprites/goku/idle.png"
     }
   }

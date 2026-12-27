@@ -347,3 +347,21 @@
 - **Status:** `Success`
 - **Commit:** `HEAD` (local commit only; no `git push` per user override)
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 22 — Visual Audit & Cleanup of All 22 Sprite Frames (`v14`)
+- **Date:** 2026-12-27
+- **Goal:** Visually audit all 22 PNGs in `assets/sprites/`, replace broken/wrongly-cropped frames (`mario/idle`, `mario/run1`, `mario/qblock`, `mario/qblock-empty`, `mario/coin1-4`, `hulk/smash1`), and remove trapped interior background specks from Hulk, Spider-Man, and Goku.
+- **Change:**
+  1. Replaced `mario/idle.png` (letter `B`) and `mario/run1.png` (letter `Y`) with clean Mario sprites; replaced `mario/qblock.png` (hill tile), `mario/qblock-empty.png` (`1` block), and `mario/coin1-4.png` (candles) with crisp 16x16 SMW-style pixel art PNGs.
+  2. Replaced `hulk/smash1.png` (portrait card) with `hulk/drop.png` action pose; removed 40 trapped blue specks in `hulk/roar.png` and 1 in `hulk/smash2.png`.
+  3. Removed trapped green specks from `spidey/` (15 total) and kept clean transparent `goku/` power-up frames (`idle`, `charge`, `fire`).
+  4. Rebuilt `assets/sprites/manifest.json` with `anchorX`/`anchorY` metadata; verified updated `tmp-audit/contact-sheet.png` visually; deleted `tmp-audit/`.
+  5. Bumped `sw.js` `CACHE_NAME` to `"quizforge-pwa-v14"`.
+- **Environment:** Windows PowerShell / Python (Pillow 13.0.0) / Node.js / Playwright.
+- **Expected:** Zero wrong tiles/letters/portraits, clean transparency, passing syntax/unit/visual checks.
+- **Actual:** `node --check streak-animations.js quizforge.js sw.js` exited 0; `node --test tests/*.test.js` passed (11/11); `verify-quizforge.mjs` passed all checks with 0 errors.
+- **Root Cause:** Initial auto-cropping picked label letters, wrong tiles, and a portrait card; raw sheets were no longer in `Downloads`.
+- **Status:** `Success`
+- **Commit:** `HEAD` (local commit only; no `git push` per user override)
+- **What Must Change Before Retrying:** N/A
