@@ -705,7 +705,87 @@ body:has(.modal-backdrop:not(.hidden)) { overflow: hidden; }
 
 /* Deep accuracy heatmap for topic cards (theme-aware) */
 .topic-accuracy-section { margin-top: 24px; }
-.topic-accuracy-list { display: flex; flex-direction: column; gap: 8px; }
+.topic-accuracy-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.topic-accuracy-toggle:hover {
+  border-color: var(--primary-soft-border);
+  background: var(--surface-raised);
+}
+.topic-accuracy-toggle-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.topic-accuracy-title {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+}
+.topic-accuracy-count {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--soft-btn-bg);
+  border: 1px solid var(--soft-btn-border);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+.topic-accuracy-chevron {
+  font-size: 14px;
+  color: var(--text-secondary);
+  transition: transform 160ms ease;
+}
+.topic-accuracy-toggle[aria-expanded="true"] .topic-accuracy-chevron {
+  transform: rotate(180deg);
+}
+.topic-accuracy-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.saved-quizzes-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.saved-quizzes-header .sub-heading {
+  margin: 0;
+}
+.quiz-sort-select {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.quiz-sort-select:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
 .topic-accuracy-row {
   display: flex;
   align-items: center;
@@ -1970,36 +2050,64 @@ body:has(.modal-backdrop:not(.hidden)) { overflow: hidden; }
 }
 
 @media (max-width: 768px) {
-  header, .topbar, .top-bar, .navbar { display: none !important; }
-  .app-container { padding-top: 0; }
-  #view-home { padding-top: calc(env(safe-area-inset-top, 16px) + 18px); }
-  #view-subject, #view-player, #view-results {
-    padding-top: calc(env(safe-area-inset-top, 16px) + 14px);
-  }
-  .mobile-home-brand {
+  .topbar {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin-bottom: 15px;
+    justify-content: space-between;
+    gap: 8px;
+    padding: calc(env(safe-area-inset-top, 0px) + 8px) 14px 8px;
+    min-height: 48px;
+    height: auto;
   }
+  .brand-logo,
+  .mobile-home-brand,
   .mobile-home-brand-logo {
-    display: inline-flex;
+    display: none !important;
+  }
+  .brand-btn {
+    padding: 4px 2px;
+    gap: 0;
+  }
+  .brand-text {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .breadcrumb-sep,
+  .breadcrumb-subject {
+    font-size: 13px;
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .topbar-actions {
+    gap: 6px;
+  }
+  #dock-home-btn {
+    min-height: 34px;
+    padding: 4px 9px;
+    font-size: 12px;
+  }
+  #cloud-sync-status {
+    min-height: 34px;
+    padding: 4px 9px;
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+  .settings-gear-btn {
     width: 36px;
     height: 36px;
-    flex: 0 0 36px;
-    align-items: center;
-    justify-content: center;
-    border-radius: 11px;
-    background: var(--primary);
-    color: var(--primary-text);
-    font-size: 18px;
-    font-weight: 750;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
   }
-  .mobile-home-brand-title {
-    color: var(--text);
-    font-size: 18px;
-    font-weight: 700;
-    letter-spacing: -0.035em;
+  .app-container { padding-top: 12px; }
+  #view-home,
+  #view-subject,
+  #view-player,
+  #view-results {
+    padding-top: 4px;
   }
 }
 

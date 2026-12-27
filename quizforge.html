@@ -107,13 +107,26 @@
       </div>
 
       <section id="topic-accuracy-section" class="topic-accuracy-section hidden">
-        <h3 class="sub-heading">Topic Accuracy</h3>
-        <div id="topic-accuracy-list" class="topic-accuracy-list"></div>
+        <button type="button" id="topic-accuracy-toggle" class="topic-accuracy-toggle" aria-expanded="false" aria-controls="topic-accuracy-list">
+          <span class="topic-accuracy-toggle-left">
+            <span class="topic-accuracy-title">Topic Accuracy</span>
+            <span id="topic-accuracy-count" class="topic-accuracy-count">0 topics</span>
+          </span>
+          <span class="topic-accuracy-chevron" aria-hidden="true">▾</span>
+        </button>
+        <div id="topic-accuracy-list" class="topic-accuracy-list hidden"></div>
       </section>
 
       </div>
       <div class="subject-main">
-      <h3 class="sub-heading">Saved Quizzes</h3>
+      <div class="saved-quizzes-header">
+        <h3 class="sub-heading">Saved Quizzes</h3>
+        <select id="quiz-sort-select" class="quiz-sort-select" aria-label="Sort saved quizzes">
+          <option value="lecture">Lecture #</option>
+          <option value="newest">Date (Newest)</option>
+          <option value="oldest">Date (Oldest)</option>
+        </select>
+      </div>
       <div id="quizzes-list" class="quizzes-list"></div>
 
       <div id="subject-empty-state" class="empty-state glass-card hidden">

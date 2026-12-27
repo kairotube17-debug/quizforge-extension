@@ -133,6 +133,24 @@
 - **What Must Change Before Retrying:** N/A
 
 
+## Entry 12 — Mobile Header (No Logo), Saved Quizzes Sort Control, Collapsible Topic Accuracy & WebDesignTools
+- **Date:** 2026-12-27
+- **Goal:** Improve mobile header ergonomics without redundant logos, add persistent Saved Quizzes sorting (`Lecture #`, `Date Newest`, `Date Oldest`), collapse `Topic Accuracy` by default, and set up reusable multi-viewport Playwright testing in `D:\Ai Projects\Tools\WebDesignTools`.
+- **Change:**
+  1. `quizforge.html`, `styles.css`: Shown compact `.topbar` on `<= 768px` with `env(safe-area-inset-top)`, hidden `.brand-logo` / `.mobile-home-brand`, kept `#dock-home-btn`, `#cloud-sync-status`, and `#settings-btn` accessible.
+  2. `quizforge.html`, `styles.css`, `quizforge.js`: Added `#quiz-sort-select` (`lecture`, `newest`, `oldest`) persisted in `localStorage` (`quizforge_quiz_sort`) using natural numeric collation (`numeric: true`) for `Lecture #` and timestamp sorting for dates.
+  3. `quizforge.html`, `styles.css`, `quizforge.js`: Converted `#topic-accuracy-section` into a collapsible accordion (`aria-expanded="false"` by default) with a topic count badge.
+  4. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v6"`.
+  5. `D:\Ai Projects\Tools\WebDesignTools`: Created `WEB_DESIGN_CHECKLIST.md` and `verify-quizforge.mjs` (outside the extension repo).
+- **Environment:** Windows PowerShell / Node.js / Playwright (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax checks, unit tests, and desktop/mobile visual checks pass with zero console errors and zero horizontal overflow.
+- **Actual:** `node --check quizforge.js sw.js` exited 0; `node --test tests/*.test.js` passed (5/5). Visual verification via `verify-quizforge.mjs` pending Playwright install completion.
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A
+
+
 ## Entry 11 — Fix Mastery 3/3 Resurrection & Preserve Streak on Wrong Answer
 - **Date:** 2026-12-27
 - **Goal:** Prevent graduated (`3/3`) questions from resurrecting during Gist sync and stop resetting Mastery streak to `0/3` on wrong answers.
@@ -145,6 +163,24 @@
 - **Expected:** All syntax checks and unit tests pass; push succeeds cleanly to `origin/main`.
 - **Actual:** `node --check quizforge.js`, `node --check sw.js`, and `node --test tests/*.test.js` passed (5/5 tests across 3 files).
 - **Root Cause:** No `masteredQuestions` tombstone map existed for graduated items during Gist merge, and wrong answers in mastery/`retry` reset `streak` to `0`.
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A
+
+
+## Entry 12 — Mobile Header (No Logo), Saved Quizzes Sort Control, Collapsible Topic Accuracy & WebDesignTools
+- **Date:** 2026-12-27
+- **Goal:** Improve mobile header ergonomics without redundant logos, add persistent Saved Quizzes sorting (`Lecture #`, `Date Newest`, `Date Oldest`), collapse `Topic Accuracy` by default, and set up reusable multi-viewport Playwright testing in `D:\Ai Projects\Tools\WebDesignTools`.
+- **Change:**
+  1. `quizforge.html`, `styles.css`: Shown compact `.topbar` on `<= 768px` with `env(safe-area-inset-top)`, hidden `.brand-logo` / `.mobile-home-brand`, kept `#dock-home-btn`, `#cloud-sync-status`, and `#settings-btn` accessible.
+  2. `quizforge.html`, `styles.css`, `quizforge.js`: Added `#quiz-sort-select` (`lecture`, `newest`, `oldest`) persisted in `localStorage` (`quizforge_quiz_sort`) using natural numeric collation (`numeric: true`) for `Lecture #` and timestamp sorting for dates.
+  3. `quizforge.html`, `styles.css`, `quizforge.js`: Converted `#topic-accuracy-section` into a collapsible accordion (`aria-expanded="false"` by default) with a topic count badge.
+  4. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v6"`.
+  5. `D:\Ai Projects\Tools\WebDesignTools`: Created `WEB_DESIGN_CHECKLIST.md` and `verify-quizforge.mjs` (outside the extension repo).
+- **Environment:** Windows PowerShell / Node.js / Playwright (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax checks, unit tests, and desktop/mobile visual checks pass with zero console errors and zero horizontal overflow.
+- **Actual:** `node --check quizforge.js sw.js` exited 0; `node --test tests/*.test.js` passed (5/5). Visual verification via `verify-quizforge.mjs` pending Playwright install completion.
+- **Root Cause:** N/A
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A

@@ -604,7 +604,10 @@
     quizzesList: document.getElementById("quizzes-list"),
     subjectEmptyState: document.getElementById("subject-empty-state"),
     topicAccuracySection: document.getElementById("topic-accuracy-section"),
+    topicAccuracyToggle: document.getElementById("topic-accuracy-toggle"),
+    topicAccuracyCount: document.getElementById("topic-accuracy-count"),
     topicAccuracyList: document.getElementById("topic-accuracy-list"),
+    quizSortSelect: document.getElementById("quiz-sort-select"),
 
     // Player
     playerModePill: document.getElementById("player-mode-pill"),
@@ -732,6 +735,63 @@
     return String(question ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
   }
 
+  const QUIZ_SORT_STORAGE_KEY = "quizforge_quiz_sort";
+
+  function getSavedQuizSort() {
+    try {
+      const value = localStorage.getItem(QUIZ_SORT_STORAGE_KEY);
+      if (value === "lecture" || value === "newest" || value === "oldest") return value;
+    } catch { /* ignore storage errors */ }
+    return "lecture";
+  }
+
+  function setSavedQuizSort(mode) {
+    const valid = mode === "newest" || mode === "oldest" ? mode : "lecture";
+    try {
+      localStorage.setItem(QUIZ_SORT_STORAGE_KEY, valid);
+    } catch { /* ignore storage errors */ }
+    return valid;
+  }
+
+  function getLectureGroupTimestamp(group) {
+    let maxTs = null;
+    for (const quiz of group?.quizzes || []) {
+      const ts = getQuizTimestamp(quiz);
+      if (ts !== null && (maxTs === null || ts > maxTs)) maxTs = ts;
+    }
+    return maxTs;
+  }
+
+  function compareLectureTitlesNatural(aTitle, bTitle) {
+    const aHasNum = /\d/.test(aTitle || "");
+    const bHasNum = /\d/.test(bTitle || "");
+    if (aHasNum && !bHasNum) return -1;
+    if (!aHasNum && bHasNum) return 1;
+    return String(aTitle || "").localeCompare(String(bTitle || ""), undefined, {
+      numeric: true,
+      sensitivity: "base"
+    });
+  }
+
+  function sortLectureGroups(groups, sortMode) {
+    const sorted = [...groups];
+    if (sortMode === "newest" || sortMode === "oldest") {
+      sorted.sort((a, b) => {
+        const aTs = getLectureGroupTimestamp(a);
+        const bTs = getLectureGroupTimestamp(b);
+        if (aTs !== null && bTs !== null && aTs !== bTs) {
+          return sortMode === "newest" ? bTs - aTs : aTs - bTs;
+        }
+        if (aTs === null && bTs !== null) return 1;
+        if (aTs !== null && bTs === null) return -1;
+        return compareLectureTitlesNatural(a.title, b.title);
+      });
+      return sorted;
+    }
+    sorted.sort((a, b) => compareLectureTitlesNatural(a.title, b.title));
+    return sorted;
+  }
+
   function getLectureGroups(quizzes) {
     const groupsByKey = new Map();
     quizzes.forEach((quiz, insertionIndex) => {
@@ -856,7 +916,12 @@
 
   function backfillLectureMissedMap(quizzes, wrongBank) {
     const lectureMissed = {};
-    for (const group of getLectureGroups(quizzes)) {
+    const sortMode = getSavedQuizSort();
+    if (els.quizSortSelect && els.quizSortSelect.value !== sortMode) {
+      els.quizSortSelect.value = sortMode;
+    }
+
+    for (const group of sortLectureGroups(getLectureGroups(quizzes), sortMode)) {
       const lectureQuestions = new Set(group.quizzes.flatMap((quiz) =>
         (quiz.questions || []).map((question) => normalizeQuestionText(question?.q)).filter(Boolean)
       ));
@@ -2125,6 +2190,9 @@
       .sort((a, b) => a.accuracy - b.accuracy || a.topic.localeCompare(b.topic));
 
     els.topicAccuracyList.innerHTML = "";
+    if (els.topicAccuracyCount) {
+      els.topicAccuracyCount.textContent = `${topics.length} ${topics.length === 1 ? "topic" : "topics"}`;
+    }
     els.topicAccuracySection.classList.toggle("hidden", topics.length === 0);
     for (const item of topics) {
       const row = document.createElement("div");
@@ -2375,7 +2443,12 @@
       return actionBar;
     };
 
-    for (const group of getLectureGroups(quizzes)) {
+    const sortMode = getSavedQuizSort();
+    if (els.quizSortSelect && els.quizSortSelect.value !== sortMode) {
+      els.quizSortSelect.value = sortMode;
+    }
+
+    for (const group of sortLectureGroups(getLectureGroups(quizzes), sortMode)) {
       if (group.quizzes.length === 1) {
         const missedCount = getLectureMissedCount(subj, group.key);
         els.quizzesList.appendChild(renderQuizRow(group.quizzes[0], {
@@ -3454,6 +3527,21 @@ ${JSON.stringify(selected, null, 2)}`;
   function bindEvents() {
     document.getElementById("brand-home-btn").addEventListener("click", renderHome);
     document.getElementById("dock-home-btn").addEventListener("click", renderHome);
+    if (els.topicAccuracyToggle && els.topicAccuracyList) {
+      els.topicAccuracyToggle.addEventListener("click", () => {
+        const isExpanded = els.topicAccuracyToggle.getAttribute("aria-expanded") === "true";
+        const nextExpanded = !isExpanded;
+        els.topicAccuracyToggle.setAttribute("aria-expanded", String(nextExpanded));
+        els.topicAccuracyList.classList.toggle("hidden", !nextExpanded);
+      });
+    }
+    if (els.quizSortSelect) {
+      els.quizSortSelect.value = getSavedQuizSort();
+      els.quizSortSelect.addEventListener("change", () => {
+        setSavedQuizSort(els.quizSortSelect.value);
+        renderSubject();
+      });
+    }
     document.getElementById("back-to-home-btn").addEventListener("click", () => navigateBackTo("home"));
     els.resumeActiveSessionBtn.addEventListener("click", () => {
       if (!state.session) return;
