@@ -14,6 +14,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="streak-animations.css" />
 </head>
 <body>
   <header class="topbar">
@@ -356,7 +357,7 @@
                 <label class="auto-backup-toggle settings-row" for="streak-enabled-toggle">
                   <span class="settings-row-copy">
                     <span class="settings-row-title">Celebrations</span>
-                    <span class="settings-row-desc">Play milestone rewards at 5, 10, 20, and 30 in a row.</span>
+                    <span class="settings-row-desc">Play milestone rewards every 5 in a row.</span>
                   </span>
                   <input id="streak-enabled-toggle" type="checkbox" role="switch" checked />
                   <span class="auto-backup-switch" aria-hidden="true"></span>
@@ -397,6 +398,37 @@
                   <input id="streak-reduced-motion-toggle" type="checkbox" role="switch" />
                   <span class="auto-backup-switch" aria-hidden="true"></span>
                 </label>
+
+                <div class="settings-row settings-row-static" data-streak-dependent>
+                  <span class="settings-row-copy">
+                    <span class="settings-row-title">Milestone animation</span>
+                    <span class="settings-row-desc">Plays every 5 correct answers in a row.</span>
+                  </span>
+                  <div class="streak-style-controls">
+                    <select id="streak-style-select" class="subject-select-pill" aria-label="Streak milestone animation">
+                      <optgroup label="Retro Pixel Pack">
+                        <option value="coin-block">Coin Block Jump</option>
+                        <option value="star-power">Star Power-Up</option>
+                        <option value="heart-levelup">1-UP / Heart Level Up</option>
+                        <option value="pixel-fireball">Pixel Fireball Combo</option>
+                        <option value="arcade-fireworks">Arcade Fireworks</option>
+                        <option value="castle-flag">Castle Flag Clear</option>
+                        <option value="space-blaster">Pixel Space Blaster</option>
+                        <option value="combo-bar">Retro Arcade Combo Bar</option>
+                      </optgroup>
+                      <optgroup label="Modern Motion Pack">
+                        <option value="flame-burst">Igniting Flame Burst</option>
+                        <option value="confetti-cannon">Dual Confetti Cannon</option>
+                        <option value="focus-glow">Minimal Focus Glow</option>
+                      </optgroup>
+                      <optgroup label="Options">
+                        <option value="random">Random / Surprise Mix</option>
+                        <option value="off">Off</option>
+                      </optgroup>
+                    </select>
+                    <button type="button" id="streak-preview-btn" class="btn btn-secondary btn-sm">Preview</button>
+                  </div>
+                </div>
               </div>
 
               <div class="settings-row settings-row-static">
@@ -477,6 +509,7 @@
 
   <script src="parser.js"></script>
   <script src="sync-merge.js"></script>
+  <script src="streak-animations.js"></script>
   <script src="quizforge.js"></script>
 </body>
 </html>

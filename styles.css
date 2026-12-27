@@ -927,6 +927,34 @@ body:has(.modal-backdrop:not(.hidden)) { overflow: hidden; }
   flex: 0 0 14px;
   color: var(--primary);
 }
+.qf-select-group-label {
+  padding: 6px 10px 3px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  user-select: none;
+  pointer-events: none;
+}
+.qf-select-group-label:not(:first-child) {
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.streak-style-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  .streak-style-controls {
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+}
 .pending-subject-field .qf-select-trigger {
   min-height: 34px;
   padding: 5px 8px 5px 10px;

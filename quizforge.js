@@ -63,6 +63,9 @@
   }
 
   const StreakSettings = (() => {
+    const skApi = typeof globalThis !== "undefined" ? globalThis.QuizForgeStreakAnimations : null;
+    const normStyle = (v) => (skApi ? skApi.normalizeStreakStyle(v) : (typeof v === "string" ? v : "coin-block"));
+    const defaultStyle = () => (skApi ? skApi.DEFAULT_STYLE : "coin-block");
     const systemReduced = () => {
       try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
     };
@@ -71,7 +74,8 @@
       showChip: true,
       sound: true,
       fullscreen: true,
-      reducedMotion: systemReduced()
+      reducedMotion: systemReduced(),
+      style: defaultStyle()
     });
     let current = defaults();
     function load() {
@@ -86,7 +90,8 @@
               showChip: typeof parsed.showChip === "boolean" ? parsed.showChip : d.showChip,
               sound: typeof parsed.sound === "boolean" ? parsed.sound : d.sound,
               fullscreen: typeof parsed.fullscreen === "boolean" ? parsed.fullscreen : d.fullscreen,
-              reducedMotion: typeof parsed.reducedMotion === "boolean" ? parsed.reducedMotion : d.reducedMotion
+              reducedMotion: typeof parsed.reducedMotion === "boolean" ? parsed.reducedMotion : d.reducedMotion,
+              style: normStyle(parsed.style)
             };
             return current;
           }
@@ -99,7 +104,11 @@
       try { window.localStorage.setItem(STREAK_SETTINGS_KEY, JSON.stringify(current)); } catch {}
     }
     function update(patch) {
-      current = { ...current, ...patch };
+      const next = { ...current, ...patch };
+      if (Object.prototype.hasOwnProperty.call(patch, "style")) {
+        next.style = normStyle(patch.style);
+      }
+      current = next;
       save();
       return current;
     }
@@ -168,6 +177,7 @@
       canvas.width = window.innerWidth * d;
       canvas.height = window.innerHeight * d;
       ctx.setTransform(d, 0, 0, d, 0, 0);
+      ctx.imageSmoothingEnabled = false;
     }
     window.addEventListener("resize", size);
     size();
@@ -288,6 +298,7 @@
 
     /* ---- animation helpers ---- */
     let timers = [], anims = [], open = null;
+    let lastPlayedStyle = null, activeAnimHandle = null, previewTimer = 0;
     const later = (fn, ms) => timers.push(setTimeout(fn, ms));
     function anim(target, frames, o) {
       if (!target || typeof target.animate !== "function") return null;
@@ -296,6 +307,12 @@
       return a;
     }
     function clear() {
+      if (previewTimer) { clearTimeout(previewTimer); previewTimer = 0; }
+      if (activeAnimHandle && typeof activeAnimHandle.cancel === "function") {
+        const handle = activeAnimHandle;
+        activeAnimHandle = null;
+        handle.cancel();
+      }
       timers.forEach(clearTimeout);
       timers = [];
       anims.forEach((a) => { try { a.cancel(); } catch {} });
@@ -486,15 +503,53 @@
       if (!e.repeat && performance.now() - open.born > 450) open.close();
     }, true);
 
-    function celebrate(tier, { indices = [], force = false } = {}) {
+    function celebrate(streakCount, { indices = [], force = false, style = null } = {}) {
       const s = cfg();
       if (!force && !s.enabled) return;
-      if (!TIERS.includes(tier)) return;
+      const lib = typeof globalThis !== "undefined" ? globalThis.QuizForgeStreakAnimations : null;
+      const isMilestone = lib ? lib.isMilestoneStreak(streakCount) : (streakCount > 0 && streakCount % 5 === 0);
+      if (!isMilestone) return;
+
+      const selectedStyle = style !== null ? style : s.style;
+      if (selectedStyle === "off" && !force) return;
+
       clear();
       if (layer) layer.classList.toggle("sk-calm", s.reducedMotion);
-      if (s.sound && (force || s.enabled)) SOUNDS[tier]();
-      if (tier >= 20 && s.fullscreen) stage(tier);
-      else banner(tier, indices);
+      if (s.sound && (force || s.enabled)) {
+        const soundKey = streakCount >= 30 ? 30 : streakCount >= 20 ? 20 : streakCount >= 10 ? 10 : 5;
+        SOUNDS[soundKey]();
+      }
+
+      if (lib) {
+        const chosenId = lib.pickAnimationStyle(selectedStyle, lastPlayedStyle);
+        if (!chosenId) return;
+        lastPlayedStyle = chosenId;
+        const isLightTheme = document.documentElement.getAttribute("data-theme") === "light";
+        activeAnimHandle = lib.renderAnimation({
+          layer,
+          canvas,
+          ctx,
+          streak: streakCount,
+          tier: lib.getMilestoneTier(streakCount),
+          styleId: chosenId,
+          reducedMotion: s.reducedMotion,
+          isLightTheme,
+          onCleanup: () => { activeAnimHandle = null; }
+        });
+        return;
+      }
+
+      const fallbackTier = TIERS.includes(streakCount) ? streakCount : (streakCount >= 30 ? 30 : streakCount >= 20 ? 20 : streakCount >= 10 ? 10 : 5);
+      if (fallbackTier >= 20 && s.fullscreen) stage(fallbackTier);
+      else banner(fallbackTier, indices);
+    }
+
+    function schedulePreview(streakCount, opts = {}, delayMs = 80) {
+      if (previewTimer) clearTimeout(previewTimer);
+      previewTimer = setTimeout(() => {
+        previewTimer = 0;
+        celebrate(streakCount, { force: true, ...opts });
+      }, delayMs);
     }
 
     function syncChipVisibility() {
@@ -509,16 +564,16 @@
       syncChipVisibility();
       const count = Math.max(0, Number(n) || 0);
       const reached = [...TIERS].reverse().find((t) => count >= t);
-      const next = TIERS.find((t) => t > count);
-      const prev = reached || 0;
+      const prev = Math.floor(count / 5) * 5;
+      const next = prev + 5;
       box.style.setProperty("--c", reached ? PALETTE[reached][0] : count ? "var(--primary)" : "var(--text-muted)");
       box.classList.toggle("hot", Boolean(reached));
       const countEl = document.getElementById("sk-count");
       const barEl = document.getElementById("sk-bar");
       const nextEl = document.getElementById("sk-next");
       if (countEl) countEl.textContent = String(count);
-      if (barEl) barEl.style.width = next ? `${((count - prev) / (next - prev)) * 100}%` : "100%";
-      if (nextEl) nextEl.textContent = next ? `next: ${next}` : "max!";
+      if (barEl) barEl.style.width = `${((count - prev) / (next - prev)) * 100}%`;
+      if (nextEl) nextEl.textContent = `next: ${next}`;
       box.classList.remove("bump", "lost");
       void box.offsetWidth;
       if (event && !cfg().reducedMotion) box.classList.add(event);
@@ -526,6 +581,7 @@
 
     return {
       celebrate,
+      schedulePreview,
       chip,
       clear,
       hush,
@@ -534,7 +590,9 @@
       correct(n, indices = []) {
         chip(n, "bump");
         if (!cfg().enabled) return;
-        if (TIERS.includes(n)) later(() => celebrate(n, { indices }), 280);
+        const lib = typeof globalThis !== "undefined" ? globalThis.QuizForgeStreakAnimations : null;
+        const isMilestone = lib ? lib.isMilestoneStreak(n) : (n > 0 && n % 5 === 0);
+        if (isMilestone) later(() => celebrate(n, { indices }), 280);
         else SOUNDS.ding();
       },
       wrong() {
@@ -670,6 +728,8 @@
     streakSoundToggle: document.getElementById("streak-sound-toggle"),
     streakFullscreenToggle: document.getElementById("streak-fullscreen-toggle"),
     streakReducedMotionToggle: document.getElementById("streak-reduced-motion-toggle"),
+    streakStyleSelect: document.getElementById("streak-style-select"),
+    streakPreviewBtn: document.getElementById("streak-preview-btn"),
     autoBackupSetting: document.getElementById("auto-backup-setting"),
     autoBackupToggle: document.getElementById("auto-backup-toggle"),
     gistIdInput: document.getElementById("gist-id-input"),
@@ -3428,6 +3488,14 @@
       els.streakReducedMotionToggle.checked = s.reducedMotion;
       els.streakReducedMotionToggle.disabled = !s.enabled;
     }
+    if (els.streakStyleSelect) {
+      els.streakStyleSelect.value = s.style;
+      els.streakStyleSelect.disabled = !s.enabled;
+      syncCustomSelect(els.streakStyleSelect);
+    }
+    if (els.streakPreviewBtn) {
+      els.streakPreviewBtn.disabled = !s.enabled;
+    }
     document.querySelectorAll("[data-streak-dependent]").forEach((row) => {
       row.classList.toggle("is-disabled", !s.enabled);
     });
@@ -3560,7 +3628,8 @@
       menu.innerHTML = "";
       optionButtons = [];
       const currentValue = selectEl.value;
-      Array.from(selectEl.options).forEach((opt, idx) => {
+      const appendOptionBtn = (opt) => {
+        const idx = optionButtons.length;
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "qf-select-option";
@@ -3590,7 +3659,28 @@
 
         menu.appendChild(btn);
         optionButtons.push(btn);
-      });
+      };
+
+      const children = Array.from(selectEl.children);
+      const hasGroups = children.some((child) => child.tagName === "OPTGROUP");
+      if (hasGroups) {
+        children.forEach((child) => {
+          if (child.tagName === "OPTGROUP") {
+            const groupLabel = document.createElement("div");
+            groupLabel.className = "qf-select-group-label";
+            groupLabel.setAttribute("role", "presentation");
+            groupLabel.textContent = child.label || "";
+            menu.appendChild(groupLabel);
+            Array.from(child.children).forEach((opt) => {
+              if (opt.tagName === "OPTION") appendOptionBtn(opt);
+            });
+          } else if (child.tagName === "OPTION") {
+            appendOptionBtn(child);
+          }
+        });
+      } else {
+        Array.from(selectEl.options).forEach(appendOptionBtn);
+      }
     }
 
     function positionMenu() {
@@ -3960,15 +4050,38 @@ ${JSON.stringify(selected, null, 2)}`;
         syncStreakSettingsUI();
       });
     }
+    if (els.streakStyleSelect) {
+      initCustomSelect(els.streakStyleSelect);
+      els.streakStyleSelect.addEventListener("change", () => {
+        StreakSettings.update({ style: els.streakStyleSelect.value });
+        syncStreakSettingsUI();
+      });
+    }
+    if (els.streakPreviewBtn) {
+      els.streakPreviewBtn.addEventListener("click", () => {
+        const currentStyle = StreakSettings.get().style;
+        if (currentStyle === "off") {
+          showToast("Milestone animations are Off — pick a style to preview.");
+          return;
+        }
+        Streak.unlock();
+        Streak.schedulePreview(5, { style: currentStyle }, 40);
+      });
+    }
 
     // Preview milestone buttons
     document.querySelectorAll("[data-preview-tier]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const tier = Number(btn.getAttribute("data-preview-tier"));
         if (!tier) return;
+        const currentStyle = StreakSettings.get().style;
+        if (currentStyle === "off") {
+          showToast("Milestone animations are Off — pick a style to preview.");
+          return;
+        }
         Streak.unlock();
         closeSettings();
-        setTimeout(() => Streak.celebrate(tier, { force: true }), 80);
+        Streak.schedulePreview(tier, { style: currentStyle }, 80);
       });
     });
 

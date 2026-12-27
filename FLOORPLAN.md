@@ -23,9 +23,12 @@ QuizForge is a dual-mode academic quiz tool:
 | `sync-merge.js` | `QuizForgeSyncMerge` (`mergeTimedItems`, `mergeQuizItems`, `filterTombstonedData`, `mergeTimestampMaps`, `pruneAcknowledgedTombstones`, `TOMBSTONE_RETENTION_MS` = 30 days). |
 | `app.webmanifest` | PWA manifest (`start_url: ./quizforge.html`, `display: standalone`, `portrait`, icons `192`/`512`). |
 | `index.html` | Redirect shim to `./quizforge.html`. |
-| `sw.js` | Service Worker (`quizforge-pwa-v10`) caching `APP_ASSETS` (including `./index.html` and `./theme-init.js`) with network-first fetch fallback. |
+| `sw.js` | Service Worker (`quizforge-pwa-v11`) caching `APP_ASSETS` (including `./index.html`, `./theme-init.js`, `./streak-animations.css`, and `./streak-animations.js`) with network-first fetch fallback. |
+| `streak-animations.js` | `QuizForgeStreakAnimations` — zero-dependency, offline-safe, MV3 CSP-compliant Streak Milestone Animation Library (8 Retro Pixel + 3 Modern Motion + `random` + `off`), pure milestone helpers, crisp pixel sprite renderer. |
+| `streak-animations.css` | GPU-only (`transform`, `opacity`), non-blocking (`pointer-events: none`), theme-aware styles for `.qf-sk-overlay`, pixel plates, modern badges, focus edge glow, mobile safe-area offsets, and `prefers-reduced-motion`. |
 | `icons/` | `icon16.png`, `icon48.png`, `icon128.png` (extension), `icon-192.png`, `icon-512.png` (PWA). |
 | `tests/sync-merge.test.js` | Unit tests for `sync-merge.js` (not executed in this docs pass). |
+| `tests/streak-animations.test.js` | Unit tests for `streak-animations.js` (`isMilestoneStreak`, `getMilestoneTier`, `normalizeStreakStyle`, `pickAnimationStyle`, `getMilestoneHeadline`). |
 | `README.md` | Existing project readme (stale relative to recent changes). |
 | `repomix-output.xml` | Generated repo bundle (stale/large; not updated in this pass). |
 | `review_bundle.txt` | Ignored local review bundle (listed in `.gitignore`). |
@@ -86,3 +89,4 @@ QuizForge is a dual-mode academic quiz tool:
 - `generic-prompt-tf-default` (2026-12-27) — Updated generic `buildQuizPrompt()` with Doctor-emphasis filter and strict extras exclusion, defaulted `#qf-include-tf` to `true` and persisted `includeTrueFalse` in `chrome.storage.local`; Oral Biology prompts and `NEW_VARIANT_PROMPT` untouched (`Success`)
 - `custom-dropdown-concentric-v10` (2026-12-27) — Replaced native `<select>` popups (`#quiz-sort-select`, `#pending-subject-select`) with accessible theme-aware custom listbox dropdowns (`initCustomSelect` / `syncCustomSelect`), added `color-scheme: dark` to AI Studio toolbar selects, applied concentric border radii across `styles.css` & `content.css`, updated `WEB_DESIGN_CHECKLIST.md` and `verify-quizforge.mjs`, and bumped `sw.js` to `quizforge-pwa-v10` (`Success`)
 - `content-debt-and-pending-dropdown-check` (2026-12-27) — Cleaned low-risk `content.js` debt (removed duplicate `setCountForSubject()` & unused `findLatestQuiz()`, switched `#qf-ob-mode-wrap` to `.qf-hidden`, fixed `setStatus()` Oral Biology label), synced `FLOORPLAN.md` Sections 7–8, and extended `verify-quizforge.mjs` to test `#pending-subject-select` positioning and keyboard nav on Desktop & Mobile (`Success`)
+- `streak-animations-v11` (2026-12-27) — Added `streak-animations.js` & `streak-animations.css` (8 Retro Pixel + 3 Modern Motion + Random + Off), `<optgroup>` support in `initCustomSelect()`, wired `#streak-style-select` & `#streak-preview-btn` in `#panel-streaks`, added `tests/streak-animations.test.js`, and bumped `sw.js` to `quizforge-pwa-v11` (`Success`)

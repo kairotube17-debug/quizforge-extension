@@ -291,3 +291,22 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 19 — Streak Milestone Animation Library (8 Retro Pixel + 3 Modern Motion + Random + Off) (`v11`)
+- **Date:** 2026-12-27
+- **Goal:** Implement a zero-dependency, offline-safe, MV3 CSP-compliant Streak Milestone Animation Library wired into QuizForge's existing `StreakSettings`, `Streak`, `#sk-chip`, `#sk-layer`, `#sk-fx`, and `#panel-streaks` settings UI.
+- **Change:**
+  1. `streak-animations.js`: Created `QuizForgeStreakAnimations` (IIFE + CommonJS export) with pure helpers (`STYLE_GROUPS`, `ANIMATION_IDS`, `META_IDS`, `DEFAULT_STYLE`, `isMilestoneStreak`, `getMilestoneTier`, `getMilestoneHeadline`, `normalizeStreakStyle`, `pickAnimationStyle`) and `renderAnimation(...)` driving all 11 animations (8 Retro Pixel + 3 Modern Motion) with crisp pixel sprites (`ctx.imageSmoothingEnabled = false`), time-based `performance.now()` (`dt <= 0.05s`), and reduced-motion static badge fallback.
+  2. `streak-animations.css`: Added GPU-only, non-blocking (`pointer-events: none`), theme-aware styles including Paper Light contrast plates, mobile safe-area offsets, and `prefers-reduced-motion` support.
+  3. `quizforge.html`: Linked `streak-animations.css`, loaded `streak-animations.js` before `quizforge.js`, and added the grouped `#streak-style-select` + `#streak-preview-btn` row inside `#panel-streaks`.
+  4. `quizforge.js` & `styles.css`: Extended `StreakSettings` (`quizforge_streak_settings` in `localStorage`) with `style`, added `<optgroup>` header support to `initCustomSelect()`, triggered non-blocking milestone animations every 5 correct answers (`isMilestoneStreak`), updated `#sk-chip` to target the next multiple of 5, tracked `lastPlayedStyle` for non-repeating `random`, tracked `previewTimer` and `activeAnimHandle` in `Streak.clear()`, and bound `#streak-style-select` + `#streak-preview-btn`.
+  5. `sw.js`: Added `./streak-animations.css` and `./streak-animations.js` to `APP_ASSETS` and bumped `CACHE_NAME` to `"quizforge-pwa-v11"`.
+  6. `tests/streak-animations.test.js`: Added 5 unit tests covering all pure helpers.
+- **Environment:** Windows PowerShell / Node.js / Playwright (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax checks, unit tests, and Desktop/Mobile/reduced-motion visual checks pass with 0 errors and 0 overflow.
+- **Actual:** `node --check streak-animations.js quizforge.js sw.js` exited 0; `node --test tests/*.test.js` passed (11/11); `verify-quizforge.mjs` passed all visual checks with 0 errors.
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `HEAD` (local commit only; no `git push` per user override)
+- **What Must Change Before Retrying:** N/A
