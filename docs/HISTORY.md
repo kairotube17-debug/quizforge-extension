@@ -203,3 +203,18 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 14 — Generic Quiz Prompt Update & `#qf-include-tf` Default
+- **Date:** 2026-12-27
+- **Goal:** Update only the generic (non-Oral Biology) `buildQuizPrompt()` in `content.js` with the Doctor-emphasis filter and strict extras exclusion, and default `#qf-include-tf` to `checked = true` persisted under `includeTrueFalse`.
+- **Change:**
+  1. `content.js`: Replaced the body of `buildQuizPrompt(questionCount, includeTrueFalse)` with the new multi-rule final exam prompt (no leading line indentation). Left `buildOralBiologySinglePrompt`, `buildOralBiologyChapterPrompt`, `buildOralBiologyFinalPrompt`, and `NEW_VARIANT_PROMPT` completely untouched.
+  2. `content.js`: Set `#qf-include-tf` to `checked` by default in `injectToolbar()`, loaded `includeTrueFalse` from `chrome.storage.local` (defaulting to `true` when unset), and persisted changes on toggle.
+- **Environment:** Windows PowerShell / Node.js (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax check, unit tests, and `buildQuizPrompt(35, true)` / `(20, false)` assertions pass; zero secrets; clean push to `origin/main`.
+- **Actual:** `node --check content.js` exited 0; `node --test tests/*.test.js` passed (5/5); `buildQuizPrompt` verification passed (`length=2678`, `hasBadIndent=false`).
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A

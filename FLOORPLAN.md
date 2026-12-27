@@ -49,7 +49,7 @@ QuizForge is a dual-mode academic quiz tool:
   - `https://gist.githubusercontent.com/*`: fetch raw Gist sync payload (`quizforge-sync.json`).
 
 ## 5. Storage, Backups & GitHub Gist Sync
-- **`chrome.storage.local` keys**: `subjects`, `pendingQuiz`, `activeSession`, `autoBackupEnabled`, `gistId`, `githubToken`, `deletedQuizIds`, `deletedSubjectIds`, `syncDeviceAcks`, `lastSelectedSubjectId`, `oralBiologyMode`.
+- **`chrome.storage.local` keys**: `subjects`, `pendingQuiz`, `activeSession`, `autoBackupEnabled`, `gistId`, `githubToken`, `deletedQuizIds`, `deletedSubjectIds`, `syncDeviceAcks`, `lastSelectedSubjectId`, `oralBiologyMode`, `includeTrueFalse`.
 - **`localStorage` keys**: `quizforge_theme`, `quizforge_streak_settings`, plus JSON fallback copies of storage keys when running outside the extension (PWA/standalone mode).
 - **Auto-Backup**: `triggerAutoBackup()` calls `chrome.downloads.download` to overwrite `QuizForge/quizforge-autobackup.json` using a `Blob` object URL (revoked on completion/interruption or timeout); runs on quiz finish, subject deletion, and backup import (not per question), and pauses for the session with a toast if canceled by the browser's "Ask where to save" dialog.
 - **GitHub Gist Two-Way Sync**: `syncNow()` and `pushCloudData()` sync `quizforge-sync.json` via GitHub Gist API using `QuizForgeSyncMerge` tombstone filtering (`deletedQuizIds`, `deletedSubjectIds`, `syncDeviceAcks`, 30-day retention).
@@ -86,3 +86,4 @@ QuizForge is a dual-mode academic quiz tool:
 - `wrong-bank-sync` (2026-12-27) — Fixed `mergeSubjectData()` `lectureMissed` merge, `retry` -> `lectureMissed` mastery sync, T/F prefix key alignment + `loadStorage()` dedupe logging, and `lectureMissed` orphan cleanup on quiz delete (`Success`)
 - `ui-polish-v6` (2026-12-27) — Compact mobile header (no logo), Saved Quizzes sort control (`Lecture #`, `Date Newest/Oldest`), collapsible `Topic Accuracy` accordion, `quizforge-pwa-v6`, and `D:\Ai Projects\Tools\WebDesignTools` visual test harness (`Success`)
 - `mobile-bottom-bar-v7` (2026-12-27) — Moved mobile `.topbar` to fixed bottom navigation bar (no name/logo, hidden in `#view-player`), hardened auto-sync (`saveState()`, `persistAnswerState()`, `finishQuizSession()`, `visibilitychange` flush), updated `AGENTS.md` auto-push workflow (<25 lines), added `WebDesignTools` Antigravity plugin metadata, and bumped `sw.js` to `quizforge-pwa-v7` (`Success`)
+- `generic-prompt-tf-default` (2026-12-27) — Updated generic `buildQuizPrompt()` with Doctor-emphasis filter and strict extras exclusion, defaulted `#qf-include-tf` to `true` and persisted `includeTrueFalse` in `chrome.storage.local`; Oral Biology prompts and `NEW_VARIANT_PROMPT` untouched (`Success`)
