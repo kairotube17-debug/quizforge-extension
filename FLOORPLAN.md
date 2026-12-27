@@ -23,7 +23,7 @@ QuizForge is a dual-mode academic quiz tool:
 | `sync-merge.js` | `QuizForgeSyncMerge` (`mergeTimedItems`, `mergeQuizItems`, `filterTombstonedData`, `mergeTimestampMaps`, `pruneAcknowledgedTombstones`, `TOMBSTONE_RETENTION_MS` = 30 days). |
 | `app.webmanifest` | PWA manifest (`start_url: ./quizforge.html`, `display: standalone`, `portrait`, icons `192`/`512`). |
 | `index.html` | Redirect shim to `./quizforge.html`. |
-| `sw.js` | Service Worker (`quizforge-pwa-v4`) caching `APP_ASSETS` (including `./index.html` and `./theme-init.js`) with network-first fetch fallback. |
+| `sw.js` | Service Worker (`quizforge-pwa-v5`) caching `APP_ASSETS` (including `./index.html` and `./theme-init.js`) with network-first fetch fallback. |
 | `icons/` | `icon16.png`, `icon48.png`, `icon128.png` (extension), `icon-192.png`, `icon-512.png` (PWA). |
 | `tests/sync-merge.test.js` | Unit tests for `sync-merge.js` (not executed in this docs pass). |
 | `README.md` | Existing project readme (stale relative to recent changes). |
@@ -70,7 +70,7 @@ QuizForge is a dual-mode academic quiz tool:
 - `quizforge.js`: `mergeSubjectData()` merges `lectureMissed` via `mergeLectureMissedMaps(latest.lectureMissed, earlier.lectureMissed)` (fixed 2026-12-27; retry mastery sync, T/F prefix key alignment, `loadStorage()` dedupe logging, and `lectureMissed` orphan cleanup on quiz delete also applied).
 - `quizforge.js`: `triggerAutoBackup()` now uses a `Blob` object URL instead of a `data:` URI (fixed 2026-12-27; removed per-question calls in `recordQuestionAnswer()` and added `USER_CANCELED` session pause).
 - `quizforge.js`: `githubToken` is stored in plaintext in `chrome.storage.local` / `localStorage` fallback.
-- `sw.js`: `APP_ASSETS` (`quizforge-pwa-v4`) includes `./theme-init.js` and `./index.html`.
+- `sw.js`: `APP_ASSETS` (`quizforge-pwa-v5`) includes `./theme-init.js` and `./index.html`.
 - `README.md` and `repomix-output.xml` are stale relative to recent commits.
 
 ## 9. Attempt Index (see `docs/HISTORY.md`)

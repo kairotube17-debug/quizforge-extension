@@ -131,3 +131,20 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 11 — Fix Mastery 3/3 Resurrection & Preserve Streak on Wrong Answer
+- **Date:** 2026-12-27
+- **Goal:** Prevent graduated (`3/3`) questions from resurrecting during Gist sync and stop resetting Mastery streak to `0/3` on wrong answers.
+- **Change:** Updated `quizforge.js`, `sw.js` (`quizforge-pwa-v5`), and added `tests/wrong-bank-sync.test.js`:
+  1. Added `masteredQuestions` timestamp map per subject (normalized in `normalizeSubject()`, merged in `mergeSubjectData()` with `syncMerge.mergeTimestampMaps`, tracked `updatedAt` on `lectureMissed` items).
+  2. Recorded `masteredQuestions[key] = now` when reaching `3/3` in both `recordLectureMissedAnswer()` and `recordQuestionAnswer()` (`retry`), and removed all matching duplicates from `wrongBank` and `lectureMissed`.
+  3. Filtered out mastered items in `mergeSubjectData()` whenever `masteredQuestions[key] >= getSafeTimestamp(item.updatedAt)`, while clearing stale tombstones if re-missed later.
+  4. Preserved existing `streak` (`1` or `2`) on wrong answers in both `lecture-missed` and `retry` modes while keeping `dueAt = now` and `updatedAt = now`.
+- **Environment:** Windows PowerShell / Node.js / Git (`origin main`).
+- **Expected:** All syntax checks and unit tests pass; push succeeds cleanly to `origin/main`.
+- **Actual:** `node --check quizforge.js`, `node --check sw.js`, and `node --test tests/*.test.js` passed (5/5 tests across 3 files).
+- **Root Cause:** No `masteredQuestions` tombstone map existed for graduated items during Gist merge, and wrong answers in mastery/`retry` reset `streak` to `0`.
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A

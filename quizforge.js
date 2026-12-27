@@ -799,6 +799,7 @@
       o: Array.isArray(repaired.o) ? repaired.o : [],
       t: getQuestionTopic(repaired.t),
       streak: Number.isFinite(rawStreak) ? Math.min(3, Math.max(0, Math.floor(rawStreak))) : 0,
+      updatedAt: getSafeTimestamp(repaired.updatedAt),
       ...(typeof repaired.e === "string" ? { e: repaired.e } : {})
     };
   }
@@ -877,7 +878,7 @@
     return Array.isArray(items) ? items.length : 0;
   }
 
-  function addLectureMissedQuestion(subject, lectureKey, question) {
+  function addLectureMissedQuestion(subject, lectureKey, question, now = Date.now()) {
     if (!lectureKey) return;
     if (!subject.lectureMissed || typeof subject.lectureMissed !== "object" || Array.isArray(subject.lectureMissed)) {
       subject.lectureMissed = {};
@@ -890,9 +891,13 @@
       o: question.originalO,
       t: question.t,
       streak: 0,
+      updatedAt: now,
       ...(typeof question.e === "string" ? { e: question.e } : {})
     });
     const questionKey = getLectureMissedQuestionKey(freshItem);
+    if (subject.masteredQuestions && Object.prototype.hasOwnProperty.call(subject.masteredQuestions, questionKey)) {
+      delete subject.masteredQuestions[questionKey];
+    }
     const index = subject.lectureMissed[key].findIndex((item) => getLectureMissedQuestionKey(item) === questionKey);
     if (index === -1) subject.lectureMissed[key].push(freshItem);
     else subject.lectureMissed[key][index] = freshItem;
@@ -922,6 +927,16 @@
     if (!lectureItem) return false;
 
     const wrongBankItem = findMatchingWrongBankItem(subject, question);
+    const questionKey = getLectureMissedQuestionKey({
+      type: question.type,
+      q: question.q,
+      o: question.originalO ?? question.o
+    });
+    const bankKey = getWrongBankQuestionId({
+      type: question.type,
+      q: question.q,
+      o: question.originalO ?? question.o
+    });
     if (question.isCorrect) {
       const currentStreak = Number(lectureItem.item.streak) || 0;
       const nextLectureStreak = Math.min(3, currentStreak + 1);
@@ -930,6 +945,7 @@
         ? Math.min(3, Math.max(bankStreak + 1, nextLectureStreak))
         : nextLectureStreak;
       lectureItem.item.streak = sharedStreak;
+      lectureItem.item.updatedAt = now;
       question.streak = sharedStreak;
       question.lectureMasteryStreak = sharedStreak;
       question.lectureGraduated = sharedStreak >= 3;
@@ -938,7 +954,11 @@
         wrongBankItem.streak = sharedStreak;
         wrongBankItem.updatedAt = now;
         if (sharedStreak >= 3) {
-          subject.wrongBank = subject.wrongBank.filter((item) => item !== wrongBankItem);
+          subject.wrongBank = (subject.wrongBank || []).filter((item) =>
+            item !== wrongBankItem &&
+            getWrongBankQuestionId(item) !== bankKey &&
+            normalizeQuestionText(stripTfPrefix(item.q)) !== normalizeQuestionText(stripTfPrefix(question.q))
+          );
         } else {
           const nextReview = now + [1, 3][sharedStreak - 1] * 86400000;
           wrongBankItem.dueAt = nextReview;
@@ -947,16 +967,26 @@
       }
 
       if (sharedStreak >= 3) {
+        if (!subject.masteredQuestions || typeof subject.masteredQuestions !== "object" || Array.isArray(subject.masteredQuestions)) {
+          subject.masteredQuestions = {};
+        }
+        subject.masteredQuestions[questionKey] = now;
+        subject.masteredQuestions[bankKey] = now;
         subject.lectureMissed[lectureItem.key] = subject.lectureMissed[lectureItem.key]
-          .filter((item) => normalizeQuestionText(item.q) !== normalizeQuestionText(question.q));
+          .filter((item) => getLectureMissedQuestionKey(item) !== questionKey);
       }
     } else {
-      lectureItem.item.streak = 0;
-      question.streak = 0;
-      question.lectureMasteryStreak = 0;
+      const existingStreak = wrongBankItem
+        ? Math.max(Number(wrongBankItem.streak) || 0, Number(lectureItem.item.streak) || 0)
+        : (Number(lectureItem.item.streak) || 0);
+      const preservedStreak = Math.min(3, Math.max(0, existingStreak));
+      lectureItem.item.streak = preservedStreak;
+      lectureItem.item.updatedAt = now;
+      question.streak = preservedStreak;
+      question.lectureMasteryStreak = preservedStreak;
       question.lectureGraduated = false;
       if (wrongBankItem) {
-        wrongBankItem.streak = 0;
+        wrongBankItem.streak = preservedStreak;
         wrongBankItem.dueAt = now;
         wrongBankItem.nextReview = now;
         wrongBankItem.updatedAt = now;
@@ -1007,6 +1037,7 @@
       lectureMissed: hasLectureMissedMap
         ? normalizeLectureMissedMap(subject.lectureMissed)
         : backfillLectureMissedMap(quizzes, wrongBank),
+      masteredQuestions: syncMerge.normalizeTimestampMap(subject.masteredQuestions),
       topicStats: subject.topicStats && typeof subject.topicStats === "object" && !Array.isArray(subject.topicStats)
         ? subject.topicStats
         : {}
@@ -1372,11 +1403,29 @@
     const earlier = latest === local ? remote : local;
     const base = { ...earlier, ...latest };
     const quizzes = syncMerge.mergeQuizItems(local.quizzes, remote.quizzes, deletedQuizIds);
+    const masteredQuestions = syncMerge.mergeTimestampMaps(
+      local.masteredQuestions,
+      remote.masteredQuestions
+    );
     const wrongBank = mergeTimedItems(
       local.wrongBank,
       remote.wrongBank,
       (item) => getWrongBankQuestionId(item)
-    );
+    ).filter((item) => {
+      const key = getWrongBankQuestionId(item);
+      const masteredAt = masteredQuestions[key];
+      return !(Number.isFinite(masteredAt) && masteredAt >= getSafeTimestamp(item.updatedAt));
+    });
+    const mergedLectureMissed = mergeLectureMissedMaps(latest.lectureMissed, earlier.lectureMissed);
+    const lectureMissed = {};
+    for (const [lectureKey, items] of Object.entries(mergedLectureMissed)) {
+      const kept = (Array.isArray(items) ? items : []).filter((item) => {
+        const key = getLectureMissedQuestionKey(item);
+        const masteredAt = masteredQuestions[key];
+        return !(Number.isFinite(masteredAt) && masteredAt >= getSafeTimestamp(item.updatedAt));
+      });
+      if (kept.length > 0) lectureMissed[lectureKey] = kept;
+    }
 
     return normalizeSubject({
       ...base,
@@ -1386,7 +1435,8 @@
       updatedAt: Math.max(getSafeTimestamp(local.updatedAt), getSafeTimestamp(remote.updatedAt)),
       quizzes,
       wrongBank,
-      lectureMissed: mergeLectureMissedMaps(latest.lectureMissed, earlier.lectureMissed),
+      lectureMissed,
+      masteredQuestions,
       topicStats: mergeTopicStats(local.topicStats, remote.topicStats)
     });
   }
@@ -2871,13 +2921,16 @@
 
     if (!question.isCorrect && session.lectureKey &&
       (session.mode === "normal" || session.mode === "practice")) {
-      addLectureMissedQuestion(subject, session.lectureKey, question);
+      addLectureMissedQuestion(subject, session.lectureKey, question, now);
     }
 
-    const questionId = getWrongBankQuestionId({ q: question.q, o: question.originalO });
+    const questionId = getWrongBankQuestionId({ type: question.type, q: question.q, o: question.originalO });
     let wrongBankUpdated = false;
     if ((session.mode === "normal" || session.trackWrongAnswers) && !question.isCorrect) {
       if (!Array.isArray(subject.wrongBank)) subject.wrongBank = [];
+      if (subject.masteredQuestions && Object.prototype.hasOwnProperty.call(subject.masteredQuestions, questionId)) {
+        delete subject.masteredQuestions[questionId];
+      }
       const index = subject.wrongBank.findIndex((item) => getWrongBankQuestionId(item) === questionId);
       const existing = index === -1 ? {} : normalizeWrongBankItem(subject.wrongBank[index]);
       const repairedWrong = repairTrueFalseItem({
@@ -2902,18 +2955,32 @@
         const normalizedItem = normalizeWrongBankItem(bankItem);
         normalizedItem.updatedAt = now;
         if (question.isCorrect) {
-          normalizedItem.streak++;
+          normalizedItem.streak = Math.min(3, normalizedItem.streak + 1);
+          question.streak = normalizedItem.streak;
+          question.lectureMasteryStreak = normalizedItem.streak;
+          question.lectureGraduated = normalizedItem.streak >= 3;
           if (normalizedItem.streak >= 3) {
-            subject.wrongBank = subject.wrongBank.filter((item) => getWrongBankQuestionId(item) !== questionId);
+            if (!subject.masteredQuestions || typeof subject.masteredQuestions !== "object" || Array.isArray(subject.masteredQuestions)) {
+              subject.masteredQuestions = {};
+            }
+            subject.masteredQuestions[questionId] = now;
+            subject.wrongBank = subject.wrongBank.filter((item) =>
+              getWrongBankQuestionId(item) !== questionId &&
+              normalizeQuestionText(stripTfPrefix(item.q)) !== normalizeQuestionText(stripTfPrefix(question.q))
+            );
           } else {
             normalizedItem.dueAt = now + [1, 3][normalizedItem.streak - 1] * 86400000;
             normalizedItem.nextReview = normalizedItem.dueAt;
             subject.wrongBank[subject.wrongBank.indexOf(bankItem)] = normalizedItem;
           }
         } else {
-          normalizedItem.streak = 0;
+          const preservedStreak = Math.min(3, Math.max(0, Number(normalizedItem.streak) || 0));
+          normalizedItem.streak = preservedStreak;
           normalizedItem.dueAt = now;
           normalizedItem.nextReview = now;
+          question.streak = preservedStreak;
+          question.lectureMasteryStreak = preservedStreak;
+          question.lectureGraduated = false;
           subject.wrongBank[subject.wrongBank.indexOf(bankItem)] = normalizedItem;
         }
         if (subject.lectureMissed && typeof subject.lectureMissed === "object" && !Array.isArray(subject.lectureMissed)) {
@@ -2938,6 +3005,7 @@
                 if (itemKey === retryKey ||
                   (Array.isArray(item.o) && item.o.length === 0 && normalizeQuestionText(stripTfPrefix(item.q)) === retryNormQ)) {
                   item.streak = normalizedItem.streak;
+                  item.updatedAt = now;
                 }
               }
             }
