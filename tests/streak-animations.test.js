@@ -19,24 +19,27 @@ test("getMilestoneTier escalates at 5, 10, 15, and 20+", () => {
   assert.equal(lib.getMilestoneTier(35), 4);
 });
 
-test("normalizeStreakStyle preserves 8 valid IDs, migrates legacy IDs, and falls back to DEFAULT_STYLE", () => {
-  assert.equal(lib.ANIMATION_IDS.length, 8);
-  assert.equal(lib.DEFAULT_STYLE, "plumber-run");
+test("normalizeStreakStyle preserves 5 valid IDs, migrates legacy IDs, and falls back to DEFAULT_STYLE", () => {
+  assert.equal(lib.ANIMATION_IDS.length, 5);
+  assert.equal(lib.DEFAULT_STYLE, "mario-run");
   for (const id of [...lib.ANIMATION_IDS, "random", "off"]) {
     assert.equal(lib.normalizeStreakStyle(id), id);
   }
-  assert.equal(lib.normalizeStreakStyle("coin-block"), "plumber-run");
-  assert.equal(lib.normalizeStreakStyle("pixel-fireball"), "ki-beam");
-  assert.equal(lib.normalizeStreakStyle("flame-burst"), "storm-hammer");
-  assert.equal(lib.normalizeStreakStyle("focus-glow"), "minimal-focus");
+  assert.equal(lib.normalizeStreakStyle("plumber-run"), "mario-run");
+  assert.equal(lib.normalizeStreakStyle("gamma-smash"), "hulk-smash");
+  assert.equal(lib.normalizeStreakStyle("web-swing"), "spidey-swing");
+  assert.equal(lib.normalizeStreakStyle("ki-beam"), "goku-beam");
+  assert.equal(lib.normalizeStreakStyle("supersonic-flyby"), "random");
+  assert.equal(lib.normalizeStreakStyle("storm-hammer"), "hulk-smash");
+  assert.equal(lib.normalizeStreakStyle("ronin-slash"), "goku-beam");
   assert.equal(lib.normalizeStreakStyle(undefined), lib.DEFAULT_STYLE);
   assert.equal(lib.normalizeStreakStyle(null), lib.DEFAULT_STYLE);
   assert.equal(lib.normalizeStreakStyle("bogus"), lib.DEFAULT_STYLE);
 });
 
 test("pickAnimationStyle handles off, concrete IDs, and non-repeating random", () => {
-  assert.equal(lib.pickAnimationStyle("off", "plumber-run"), null);
-  assert.equal(lib.pickAnimationStyle("gamma-smash", "gamma-smash"), "gamma-smash");
+  assert.equal(lib.pickAnimationStyle("off", "mario-run"), null);
+  assert.equal(lib.pickAnimationStyle("hulk-smash", "hulk-smash"), "hulk-smash");
 
   let last = null;
   const seen = new Set();

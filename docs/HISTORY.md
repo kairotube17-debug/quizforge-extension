@@ -329,3 +329,21 @@
 - **Status:** `Success`
 - **Commit:** `HEAD` (local commit only; no `git push` per user override)
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 21 — Real Game Sprite Sheets Edition (`v13`)
+- **Date:** 2026-12-27
+- **Goal:** Delete all procedural character drawings and replace them with real local game sprite frames extracted from the 6 user-provided sheets in `tmp-sprites/`.
+- **Change:**
+  1. Extracted clean border-flood-filled transparent PNG frames into `assets/sprites/` (`mario/`, `hulk/`, `spidey/`, `goku/`) + `assets/sprites/manifest.json`, then deleted `tmp-sprites/`.
+  2. `streak-animations.js`: Deleted `drawPlumber`, `drawGammaGiant`, `drawSupersonicHero`, `drawMartialArtist`, `drawStormHammer`, `drawAcrobat`. Implemented lazy sprite preloading + crisp `ctx.imageSmoothingEnabled = false` rendering for `mario-run`, `hulk-smash`, `spidey-swing`, `goku-beam`, plus `minimal-focus`, `random`, and `off`. Updated `LEGACY_MAP` and set `DEFAULT_STYLE = "mario-run"`.
+  3. `quizforge.html`: Updated `#streak-style-select` options under `Interactive Heroes`, `Clean Focus`, and `Options`.
+  4. `sw.js`: Added `assets/sprites/manifest.json` and all 23 PNG frames to `APP_ASSETS`, bumped `CACHE_NAME` to `"quizforge-pwa-v13"`.
+  5. `tests/streak-animations.test.js`: Updated for the 5 style IDs, `DEFAULT_STYLE = "mario-run"`, and legacy ID migration.
+- **Environment:** Windows PowerShell / Python (Pillow 13.0.0) / Node.js / Playwright.
+- **Expected:** Syntax checks, unit tests, and Desktop/Mobile/reduced-motion visual checks pass with 0 errors and 0 overflow.
+- **Actual:** `node --check streak-animations.js quizforge.js sw.js` exited 0; `node --test tests/*.test.js` passed (11/11); `verify-quizforge.mjs` passed all checks with 0 errors.
+- **Root Cause:** Replaced procedural drawings with real SNES/Arcade/3DS game sprites per user request.
+- **Status:** `Success`
+- **Commit:** `HEAD` (local commit only; no `git push` per user override)
+- **What Must Change Before Retrying:** N/A
