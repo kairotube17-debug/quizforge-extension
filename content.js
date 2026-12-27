@@ -300,57 +300,6 @@ SELF-CHECK
   }
 
   function setCountForSubject(subjectId) {
-    const n = Math.max(5, Math.min(60, Number(questionCount) || 30));
-    const mcqCount = Math.round(n * (2 / 3));
-    const tfCount = n - mcqCount;
-
-    return `You are a university examiner in a Faculty of Dentistry writing an Oral Biology exam in the exact style of one specific doctor. Generate a quiz from the attached lecture(s).
-
-OUTPUT
-- Generate exactly ${n} questions = ${mcqCount} MCQ (4 options) + ${tfCount} True/False (True, False).
-- Shuffle: never follow slide order. If several lectures are attached, mix them and give each lecture a fair share of questions.
-- Explanation per question ("e"): max 2 short lines = lecture heading + the trap used.
-- Output ONLY a raw valid JSON array immediately with no intro, no meta-talk, and no markdown outside the JSON: [{"q": "question text", "o": ["correct answer", "distractor 1", "distractor 2", "distractor 3"], "e": "Lecture heading + trap used (max 2 short lines)", "t": "Lecture section or heading (max 6 words)"}] (for True/False use 2 options in "o" with the correct one first).
-
-SCOPE
-- Use ONLY the attached lecture(s) for facts, correct answers and distractors. No outside information, even if you know it is true.
-- Cover every section of every lecture. If a lecture has clinical or applied pages (clinical considerations, disorders, correlations), at least 25% of its questions come from them.
-- Focus on bold, colored and headline text, on lists, functions, and on comparisons between similar structures, cells, stages, types or layers. Ignore small text inside diagrams and images.
-- Use numbers, ages, weeks or sizes only when they are bold or highlighted.
-- If a past exam is attached, copy its style and reuse its tested facts with new wording and new distractors, but only where the lecture covers the same topic.
-
-DIFFICULTY
-Medium. No obscure trivia. The challenge is telling similar things apart, not memorizing tiny details. Clear, simple academic English like a real university exam.
-
-MCQ TYPES (mix them)
-1. Stage/timing: "At which stage/phase/age does X occur, appear, change or get disturbed?"
-2. Sequence: "Which occurs first / next / last?"
-3. Identify the structure, cell, tissue or type from its function or description.
-4. Composition: "X is composed of which cells/layers/components?" with pair options.
-5. Origin/derivative: "Which structures develop from X?" / "What is the origin of Y?"
-6. Discrimination: "Which describes X in stage/type/condition Y?" where every option is a TRUE feature of a different structure, stage or type from the lecture and only one fits.
-7. Short clinical scenario (a patient or a defect) -> ask for the cause, the disturbed stage or the structure involved.
-8. Location/direction: inner/outer, proximal/distal, superficial/deep, coronal/apical, buccal/lingual.
-9. Function: "What is the function of X?" / "Which is responsible for Y?"
-
-DISTRACTOR RULES
-- All options are real terms from the lecture(s), plausible, similar in length and grammar. No "all/none of the above". No definitions or explanations in parentheses.
-- Build wrong options only from the lecture itself, using: a one-word swap (inner/outer, increase/decrease, proximal/distal, before/after, early/late, partial/complete, primary/secondary, organic/inorganic, cause/effect); a look-alike structure from the same lecture; a TRUE fact that belongs to a different stage, layer, cell or type.
-- The correct answer must be supported by a lecture sentence. It may be lightly reworded or reversed (ask for the cause instead of the effect). Answer length is free (2-15 words).
-- Balance the position of the correct option.
-
-TRUE/FALSE RULES
-- About 50% False.
-- False = a true lecture sentence with ONE key word changed (subtle, same structure), or the right fact attached to the wrong structure/stage. True = near-verbatim from the lecture.
-- One idea per statement. Absolute words (must, only, entire, all, always, easily) mostly in false statements. No double negatives.
-
-SELF-CHECK BEFORE OUTPUT
-- Exactly one option is correct according to the lecture, and every other option is clearly wrong according to the lecture.
-- The answer cannot be guessed from option length or wording.
-- Delete any question that needs outside knowledge.`;
-  }
-
-  function setCountForSubject(subjectId) {
     const subject = savedSubjects.find((item) => item.id === subjectId);
     const countInput = document.getElementById("qf-question-count");
     if (countInput) countInput.value = isOralBiologySubject(subject) ? "30" : "35";
@@ -505,7 +454,7 @@ SELF-CHECK BEFORE OUTPUT
             <span>~30% T/F</span>
           </label>
         </div>
-        <div id="qf-ob-mode-wrap" class="qf-ob-controls hidden">
+        <div id="qf-ob-mode-wrap" class="qf-ob-controls qf-hidden">
           <label for="qf-ob-mode">Oral Biology Mode</label>
           <select id="qf-ob-mode" class="qf-tb-select">
             <option value="single">Single Lecture (20/10)</option>
@@ -638,7 +587,12 @@ SELF-CHECK BEFORE OUTPUT
       }
 
       if (ok) {
-        setStatus(`Inserted ${n}-question ${isOralBiologySubject(selectedSubject) ? "Oral Biology " : ""}prompt${includeTF && !isOralBiologySubject(selectedSubject) ? " (with T/F)" : ""}.`, "qf-ok");
+        if (isOralBiologySubject(selectedSubject)) {
+          const modeLabel = obMode.value === "chapter" ? "Chapter" : obMode.value === "final" ? "Mock Final" : "Single Lecture";
+          setStatus(`Inserted Oral Biology (${modeLabel}) prompt.`, "qf-ok");
+        } else {
+          setStatus(`Inserted ${n}-question prompt${includeTF ? " (with T/F)" : ""}.`, "qf-ok");
+        }
       } else {
         setStatus("Unable to insert into prompt box.", "qf-err");
       }
@@ -1122,32 +1076,6 @@ SELF-CHECK BEFORE OUTPUT
     turn.scrollIntoView({ block: "center" });
     await new Promise((resolve) => setTimeout(resolve, 500));
     return extractQuizFromTurn(turn);
-  }
-
-  async function findLatestQuiz() {
-    // Manual override: highlighted JSON always wins.
-    const selected = parseBest([String(window.getSelection() || "")]);
-    if (selected.questions) return selected;
-
-    let failure = null;
-    const turns = getModelTurns().slice(-12).reverse();
-    for (let index = 0; index < turns.length; index++) {
-      const result = index < 3 ? await extractAfterRender(turns[index]) : extractQuizFromTurn(turns[index]);
-      if (result.questions) return result;
-      if (!failure || result.skipped) failure = result;
-    }
-
-    const main = document.querySelector("main");
-    if (main) {
-      const result = parseBest([getCleanElementText(main)]);
-      if (result.questions) return result;
-      if (result.skipped) failure = result;
-    }
-
-    return {
-      questions: null,
-      reason: `Checked ${turns.length} model turn(s): ${failure?.reason || "no question objects found"}. Highlight the JSON and click again.`
-    };
   }
 
   function formatOpenStatus(result) {

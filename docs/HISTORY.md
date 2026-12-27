@@ -274,3 +274,20 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 18 — `content.js` Debt Cleanup, Pending Dropdown Verification & Floorplan Sync
+- **Date:** 2026-12-27
+- **Goal:** Verify `#pending-subject-select` inside `#modal-pending-quiz` (Desktop & Mobile), clean up the 4 low-risk `content.js` technical debt items from `FLOORPLAN.md` Section 8, and sync stale notes in `FLOORPLAN.md`.
+- **Change:**
+  1. `content.js`: Removed shadowed duplicate `setCountForSubject(subjectId)`, removed unused `findLatestQuiz()`, replaced `hidden` with `qf-hidden` on `#qf-ob-mode-wrap`, and updated `setStatus()` to show the Oral Biology mode label instead of `${n}-question`. Oral Biology prompts and `NEW_VARIANT_PROMPT` untouched.
+  2. `D:\Ai Projects\Tools\WebDesignTools\verify-quizforge.mjs`: Added Desktop & Mobile checks and screenshots (`desktop-pending-dropdown-open.png`, `mobile-pending-dropdown-open.png`) for `#pending-subject-select` viewport positioning (flipping above on mobile) and keyboard nav (`Escape`, `ArrowDown`, `Enter` -> `__new__` reveals `#pending-new-subject-wrap`).
+  3. `FLOORPLAN.md`: Synced Section 7 working tree status and Section 8 `sw.js` (`quizforge-pwa-v10`) and resolved `content.js` debt notes.
+  4. `sw.js`: Kept at `quizforge-pwa-v10` because no PWA-cached asset in `APP_ASSETS` changed.
+- **Environment:** Windows PowerShell / Node.js / Playwright (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax checks, unit tests, and Desktop/Mobile visual checks pass with 0 console/page errors and 0 horizontal overflow.
+- **Actual:** `node --check quizforge.js sw.js content.js` exited 0; `node --test tests/*.test.js` passed (6/6); `verify-quizforge.mjs` passed all Desktop, Mobile, pending-dropdown keyboard/positioning, and reduced-motion checks with 0 errors. Screenshots verified visually.
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A

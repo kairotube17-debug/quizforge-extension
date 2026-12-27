@@ -59,18 +59,15 @@ QuizForge is a dual-mode academic quiz tool:
 - **PWA / Standalone**: Serve `D:\Ai Projects\QuizForge\quizforge-extension` over HTTP(S) and open `index.html` or `quizforge.html` to test `app.webmanifest` and `sw.js`.
 
 ## 7. Current Status
-- **Verified on disk**: All core files, `icons/`, `.git` history (50+ commits up to `be2e217` on 2026-12-27; Entry 6 files `content.js`, `parser.js`, `quizforge.html`, `styles.css`, `theme-init.js` and `quizforge.js` are now committed locally). Remaining working tree items: `sw.js` (modified) and `tests/parser-dedupe.test.js` (untracked).
+- **Verified on disk**: All core files, `icons/`, and `.git` history (up to `7ade21d` on 2026-12-27; custom accessible dropdowns, concentric border radii, `content.js` cleanup, and `quizforge-pwa-v10` committed cleanly).
 - **Unverified runtime areas**: Extension loading in Chrome, live AI Studio DOM injection/extraction, GitHub Gist sync round-trip, PWA offline caching, and `tests/sync-merge.test.js` were NOT executed during this documentation pass.
 
 ## 8. Known Issues & Technical Debt
-- `content.js`: duplicate `setCountForSubject(subjectId)` definition (lines 287 and 338).
-- `content.js`: unused `findLatestQuiz()` function (line 1102).
-- `content.js`: `#qf-ob-mode-wrap` uses class `hidden` (line 493) while toggle helpers use `.qf-hidden` (line 562).
-- `content.js`: `setStatus()` message uses `n` in Oral Biology mode (line 616).
+- `content.js`: duplicate `setCountForSubject(subjectId)`, unused `findLatestQuiz()`, `#qf-ob-mode-wrap` `hidden` vs `.qf-hidden`, and `setStatus()` Oral Biology `n` message (all resolved 2026-12-27).
 - `quizforge.js`: `mergeSubjectData()` merges `lectureMissed` via `mergeLectureMissedMaps(latest.lectureMissed, earlier.lectureMissed)` (fixed 2026-12-27; retry mastery sync, T/F prefix key alignment, `loadStorage()` dedupe logging, and `lectureMissed` orphan cleanup on quiz delete also applied).
 - `quizforge.js`: `triggerAutoBackup()` now uses a `Blob` object URL instead of a `data:` URI (fixed 2026-12-27; removed per-question calls in `recordQuestionAnswer()` and added `USER_CANCELED` session pause).
 - `quizforge.js`: `githubToken` is stored in plaintext in `chrome.storage.local` / `localStorage` fallback.
-- `sw.js`: `APP_ASSETS` (`quizforge-pwa-v6`) includes `./theme-init.js` and `./index.html`.
+- `sw.js`: `APP_ASSETS` (`quizforge-pwa-v10`) includes `./theme-init.js` and `./index.html`.
 - `README.md` and `repomix-output.xml` are stale relative to recent commits.
 
 ## 9. Attempt Index (see `docs/HISTORY.md`)
@@ -88,3 +85,4 @@ QuizForge is a dual-mode academic quiz tool:
 - `mobile-bottom-bar-v7` (2026-12-27) — Moved mobile `.topbar` to fixed bottom navigation bar (no name/logo, hidden in `#view-player`), hardened auto-sync (`saveState()`, `persistAnswerState()`, `finishQuizSession()`, `visibilitychange` flush), updated `AGENTS.md` auto-push workflow (<25 lines), added `WebDesignTools` Antigravity plugin metadata, and bumped `sw.js` to `quizforge-pwa-v7` (`Success`)
 - `generic-prompt-tf-default` (2026-12-27) — Updated generic `buildQuizPrompt()` with Doctor-emphasis filter and strict extras exclusion, defaulted `#qf-include-tf` to `true` and persisted `includeTrueFalse` in `chrome.storage.local`; Oral Biology prompts and `NEW_VARIANT_PROMPT` untouched (`Success`)
 - `custom-dropdown-concentric-v10` (2026-12-27) — Replaced native `<select>` popups (`#quiz-sort-select`, `#pending-subject-select`) with accessible theme-aware custom listbox dropdowns (`initCustomSelect` / `syncCustomSelect`), added `color-scheme: dark` to AI Studio toolbar selects, applied concentric border radii across `styles.css` & `content.css`, updated `WEB_DESIGN_CHECKLIST.md` and `verify-quizforge.mjs`, and bumped `sw.js` to `quizforge-pwa-v10` (`Success`)
+- `content-debt-and-pending-dropdown-check` (2026-12-27) — Cleaned low-risk `content.js` debt (removed duplicate `setCountForSubject()` & unused `findLatestQuiz()`, switched `#qf-ob-mode-wrap` to `.qf-hidden`, fixed `setStatus()` Oral Biology label), synced `FLOORPLAN.md` Sections 7–8, and extended `verify-quizforge.mjs` to test `#pending-subject-select` positioning and keyboard nav on Desktop & Mobile (`Success`)
