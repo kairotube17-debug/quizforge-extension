@@ -2967,13 +2967,33 @@
     els.nextQuestionBtn.textContent = idx === total - 1 ? "Finish Quiz" : "Next →";
   }
 
+  function animateQuestionTransition(direction) {
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const targets = [els.questionText, els.optionsContainer].filter(Boolean);
+    const dx = direction > 0 ? 8 : direction < 0 ? -8 : 0;
+    const dy = direction === 0 ? 4 : 0;
+    targets.forEach((el) => {
+      el.getAnimations?.().forEach((anim) => anim.cancel());
+      el.animate?.(
+        [
+          { opacity: 0.4, transform: `translate(${dx}px, ${dy}px)` },
+          { opacity: 1, transform: "translate(0, 0)" }
+        ],
+        { duration: 150, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+      );
+    });
+  }
+
   function jumpToQuestion(index) {
     if (!state.session || !Number.isInteger(index)) return;
     const targetIndex = Math.max(0, Math.min(index, state.session.questions.length - 1));
     if (targetIndex === state.session.currentIndex) return;
+    const prevIndex = state.session.currentIndex;
+    const direction = targetIndex === prevIndex + 1 ? 1 : targetIndex === prevIndex - 1 ? -1 : 0;
     state.session.currentIndex = targetIndex;
     persistSession();
     renderPlayer();
+    animateQuestionTransition(direction);
   }
 
   function recordQuestionAnswer(session, question) {
@@ -3159,7 +3179,10 @@
           ? "Lecture Missed Drill Complete"
           : "Quiz Complete";
     els.resultsPercentage.textContent = `${pct}%`;
-    els.resultsPercentage.style.setProperty("--pct", pct);
+    els.resultsPercentage.style.setProperty("--pct", 0);
+    requestAnimationFrame(() => {
+      els.resultsPercentage.style.setProperty("--pct", pct);
+    });
     els.resultsCorrectCount.textContent = String(correctCount);
     els.resultsWrongCount.textContent = String(wrongCount);
     els.resultsSkippedCount.textContent = String(skippedCount);
@@ -3558,11 +3581,19 @@ ${JSON.stringify(selected, null, 2)}`;
     document.getElementById("brand-home-btn").addEventListener("click", renderHome);
     document.getElementById("dock-home-btn").addEventListener("click", renderHome);
     if (els.topicAccuracyToggle && els.topicAccuracyList) {
+      const collapseEl = document.getElementById("topic-accuracy-collapse");
       els.topicAccuracyToggle.addEventListener("click", () => {
         const isExpanded = els.topicAccuracyToggle.getAttribute("aria-expanded") === "true";
         const nextExpanded = !isExpanded;
         els.topicAccuracyToggle.setAttribute("aria-expanded", String(nextExpanded));
-        els.topicAccuracyList.classList.toggle("hidden", !nextExpanded);
+        if (collapseEl) {
+          collapseEl.classList.toggle("is-expanded", nextExpanded);
+          collapseEl.setAttribute("aria-hidden", String(!nextExpanded));
+          if (nextExpanded) collapseEl.removeAttribute("inert");
+          else collapseEl.setAttribute("inert", "");
+        } else {
+          els.topicAccuracyList.classList.toggle("hidden", !nextExpanded);
+        }
       });
     }
     if (els.quizSortSelect) {

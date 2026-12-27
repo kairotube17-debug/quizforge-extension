@@ -2271,8 +2271,150 @@ body:has(.modal-backdrop:not(.hidden)) { overflow: hidden; }
   .sk-hint { display: none; }
 }
 
+@property --pct {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition: none !important; }
-  .settings-gear-icon { transition: none !important; }
+  *, *::before, *::after {
+    animation-duration: 100ms !important;
+    animation-iteration-count: 1 !important;
+    transition-property: opacity, color, background-color, border-color !important;
+    transition-duration: 100ms !important;
+    scroll-behavior: auto !important;
+  }
   .sk-ember *, .sk-rays, .sk-stage.sk-t30 .sk-title, .sk-banner .t, .sk-banner::after { animation: none !important; }
+}
+
+/* ── Motion Craft System (GPU-only, interruptible, restrained) ── */
+@keyframes qfViewEnter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes qfCorrectSettle {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.008); }
+  100% { transform: scale(1); }
+}
+
+@keyframes qfWrongNudge {
+  0% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  55% { transform: translateX(3px); }
+  80% { transform: translateX(-1.5px); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes qfFadeRise {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+#view-home:not(.hidden),
+#view-subject:not(.hidden),
+#view-results:not(.hidden) {
+  animation: qfViewEnter 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.subject-card,
+.quiz-row,
+.lecture-group-toggle {
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 150ms ease,
+              background-color 150ms ease;
+}
+.subject-card:hover,
+.quiz-row:hover,
+.lecture-group-toggle:hover {
+  transform: translateY(-1.5px);
+}
+.subject-card:active,
+.quiz-row:active,
+.lecture-group-toggle:active {
+  transform: scale(0.985);
+}
+
+.option-btn {
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 140ms ease,
+              background-color 140ms ease;
+}
+.option-btn:active:not(:disabled) {
+  transform: scale(0.988);
+}
+.option-btn.is-correct {
+  animation: qfCorrectSettle 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.option-btn.is-wrong {
+  animation: qfWrongNudge 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#explanation-panel:not(.hidden) #explanation-status,
+#explanation-panel:not(.hidden) #explanation-body {
+  animation: qfFadeRise 170ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.topic-accuracy-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 220ms cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 180ms ease;
+}
+.topic-accuracy-collapse.is-expanded {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.topic-accuracy-collapse-inner {
+  overflow: hidden;
+}
+
+#results-percentage {
+  transition: --pct 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Progressive modal & bottom-sheet entry (keeps .hidden { display: none !important; }) */
+.modal-backdrop {
+  transition: opacity 200ms ease,
+              overlay 220ms allow-discrete,
+              display 220ms allow-discrete;
+}
+.modal-backdrop .modal {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 180ms ease;
+}
+@starting-style {
+  .modal-backdrop:not(.hidden) {
+    opacity: 0;
+  }
+  .modal-backdrop:not(.hidden) .modal {
+    opacity: 0;
+    transform: scale(0.96) translateY(6px);
+  }
+}
+@media (max-width: 640px) {
+  .modal-backdrop .modal {
+    transition: transform 260ms cubic-bezier(0.32, 0.72, 0, 1),
+                opacity 180ms ease;
+  }
+  @starting-style {
+    .modal-backdrop:not(.hidden) .modal {
+      opacity: 0;
+      transform: translateY(28px);
+    }
+  }
+}
+
+.toast-banner {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 180ms ease;
+}
+@starting-style {
+  .toast-banner:not(.hidden) {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
 }

@@ -236,3 +236,22 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 16 — Cohesive Motion Craft System & `MOTION_CRAFT_GUIDE.md` (`v9`)
+- **Date:** 2026-12-27
+- **Goal:** Add Emil Kowalski-inspired motion craft reference to `web-design-tools` and implement restrained, GPU-only, interruptible animations across QuizForge without breaking `.hidden`, Ember streaks, mobile bottom bar, or any of the 6 themes.
+- **Change:**
+  1. `D:\Ai Projects\Tools\WebDesignTools\MOTION_CRAFT_GUIDE.md` + synced copy in `C:\Users\MN\.gemini\config\plugins\web-design-tools\MOTION_CRAFT_GUIDE.md`.
+  2. `styles.css`: Registered `@property --pct` (`520ms` results ring sweep), added `qfViewEnter` (`180ms`), tactile hover/press on cards/rows/options, `qfCorrectSettle` (`180ms`) & `qfWrongNudge` (`200ms`), `#explanation-panel` fade/rise (`170ms`), `.topic-accuracy-collapse` grid accordion (`220ms`), progressive `@starting-style` modal/bottom-sheet/toast transitions, and accessible `prefers-reduced-motion` preserving `100ms` opacity/color feedback.
+  3. `quizforge.html`: Wrapped `#topic-accuracy-list` in `#topic-accuracy-collapse` (`aria-hidden="true" inert`).
+  4. `quizforge.js`: Added interruptible Web Animations API `animateQuestionTransition(direction)` in `jumpToQuestion()`, `requestAnimationFrame` `--pct` sweep in `renderResults()`, and synchronized `aria-expanded` / `aria-hidden` / `inert` on `#topic-accuracy-collapse`.
+  5. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v9"`.
+  6. `D:\Ai Projects\Tools\WebDesignTools\verify-quizforge.mjs`: Added `prefers-reduced-motion: reduce` smoke check.
+- **Environment:** Windows PowerShell / Node.js / Playwright (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax checks, unit tests, Desktop/Mobile visual checks, and reduced-motion check pass with 0 errors and 0 overflow.
+- **Actual:** `node --check quizforge.js sw.js content.js parser.js theme-init.js` exited 0; `node --test tests/*.test.js` passed (6/6); `verify-quizforge.mjs` passed all Desktop, Mobile, and reduced-motion checks with 0 console/page errors and 0 horizontal overflow.
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A
