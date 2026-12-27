@@ -24,6 +24,527 @@
     SYNC_DEVICE_ACKS: "syncDeviceAcks"
   };
 
+  const THEME_STORAGE_KEY = "quizforge_theme";
+  const STREAK_SETTINGS_KEY = "quizforge_streak_settings";
+
+  const THEMES = [
+    { id: "midnight", name: "Midnight", desc: "Default", bg: "#131417", surface: "#1B1D22", raised: "#24272E", primary: "#0099FF", text: "#FFFFFF", metaColor: "#1B1D22" },
+    { id: "oled", name: "True OLED", desc: "Pure black", bg: "#000000", surface: "#0D0E11", raised: "#16181D", primary: "#0A84FF", text: "#FFFFFF", metaColor: "#000000" },
+    { id: "nordic", name: "Nordic Slate", desc: "Cool slate", bg: "#0F172A", surface: "#162033", raised: "#1E293B", primary: "#38BDF8", text: "#F1F5F9", metaColor: "#162033" },
+    { id: "forest", name: "Forest Focus", desc: "Calm pine", bg: "#0E1512", surface: "#141E1A", raised: "#1C2923", primary: "#34D399", text: "#ECFDF5", metaColor: "#141E1A" },
+    { id: "he-slide", name: "H&E Slide", desc: "Slate indigo", bg: "#15142B", surface: "#1F1D3A", raised: "#292749", primary: "#9D92FF", text: "#EEEDF8", metaColor: "#1F1D3A" },
+    { id: "light", name: "Paper Light", desc: "Warm daylight", bg: "#F5F2EC", surface: "#FFFFFF", raised: "#ECE7DD", primary: "#1D4ED8", text: "#1C1917", metaColor: "#FFFFFF" }
+  ];
+
+  function getSavedTheme() {
+    try {
+      const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (THEMES.some((t) => t.id === saved)) return saved;
+    } catch {}
+    return "midnight";
+  }
+
+  function applyTheme(themeId, { persist = true } = {}) {
+    const theme = THEMES.find((t) => t.id === themeId) || THEMES[0];
+    document.documentElement.dataset.theme = theme.id;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", theme.metaColor);
+    if (persist) {
+      try { window.localStorage.setItem(THEME_STORAGE_KEY, theme.id); } catch {}
+    }
+    const grid = document.getElementById("theme-picker-grid");
+    if (grid) {
+      grid.querySelectorAll(".theme-option").forEach((card) => {
+        const active = card.dataset.themeId === theme.id;
+        card.classList.toggle("is-active", active);
+        card.setAttribute("aria-checked", String(active));
+      });
+    }
+  }
+
+  const StreakSettings = (() => {
+    const systemReduced = () => {
+      try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; }
+    };
+    const defaults = () => ({
+      enabled: true,
+      showChip: true,
+      sound: true,
+      fullscreen: true,
+      reducedMotion: systemReduced()
+    });
+    let current = defaults();
+    function load() {
+      const d = defaults();
+      try {
+        const raw = window.localStorage.getItem(STREAK_SETTINGS_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === "object") {
+            current = {
+              enabled: typeof parsed.enabled === "boolean" ? parsed.enabled : d.enabled,
+              showChip: typeof parsed.showChip === "boolean" ? parsed.showChip : d.showChip,
+              sound: typeof parsed.sound === "boolean" ? parsed.sound : d.sound,
+              fullscreen: typeof parsed.fullscreen === "boolean" ? parsed.fullscreen : d.fullscreen,
+              reducedMotion: typeof parsed.reducedMotion === "boolean" ? parsed.reducedMotion : d.reducedMotion
+            };
+            return current;
+          }
+        }
+      } catch {}
+      current = d;
+      return current;
+    }
+    function save() {
+      try { window.localStorage.setItem(STREAK_SETTINGS_KEY, JSON.stringify(current)); } catch {}
+    }
+    function update(patch) {
+      current = { ...current, ...patch };
+      save();
+      return current;
+    }
+    return { load, get: () => current, update };
+  })();
+
+  /* ========== Ember Streak System ========== */
+  const Streak = (() => {
+    const layer = document.getElementById("sk-layer");
+    const canvas = document.getElementById("sk-fx");
+    const ctx = canvas ? canvas.getContext("2d") : null;
+    const TIERS = [5, 10, 20, 30];
+    const PALETTE = {
+      5:  ["#FFB020", "#FF8A00", "#FFE066", "#fff"],
+      10: ["#FF6B2C", "#FF3B1F", "#FFC23D", "#fff"],
+      20: ["#FF3D7F", "#FF7A45", "#FFD65A", "#0099FF", "#fff"],
+      30: ["#7DD3FC", "#8B7CFF", "#FFD65A", "#FF5CA8", "#4ADE80", "#fff"]
+    };
+    const LINES = {
+      5:  ["Warming up nicely.", "Good rhythm. Keep it.", "That's clicking now."],
+      10: ["Ten straight. This is sticking.", "You're cooking.", "Double digits, no misses."],
+      20: ["Twenty without a miss. Seriously sharp.", "You know this material."],
+      30: ["Thirty in a row. That is mastery.", "A flawless thirty. Take a bow."]
+    };
+    const pick = (a) => a[Math.random() * a.length | 0];
+    const cfg = () => StreakSettings.get();
+
+    let uid = 0;
+    function ember(tier, cls = "") {
+      const g = "em" + (++uid);
+      const [top, bottom, core] = {
+        5:  ["#FFC93D", "#FF7A00", "#FFE9A3"],
+        10: ["#FF9B2F", "#F0361D", "#FFD36B"],
+        20: ["#FF7A45", "#E11D74", "#FFC1A1"],
+        30: ["#8EE3FF", "#5B3DF5", "#E6F7FF"]
+      }[tier];
+      const ink = "#2a1020";
+      const eyes = {
+        5:  `<circle cx="46" cy="87" r="9" fill="#fff"/><circle cx="74" cy="87" r="9" fill="#fff"/><circle cx="47" cy="88" r="4.8" fill="${ink}"/><circle cx="75" cy="88" r="4.8" fill="${ink}"/><circle cx="49" cy="85" r="2" fill="#fff"/><circle cx="77" cy="85" r="2" fill="#fff"/>`,
+        10: `<rect x="27" y="77" width="28" height="19" rx="6" fill="${ink}"/><rect x="65" y="77" width="28" height="19" rx="6" fill="${ink}"/><rect x="53" y="81" width="14" height="5" rx="2" fill="${ink}"/><path d="M33 82l8 0-5 9zM71 82l8 0-5 9z" fill="#fff" opacity=".6"/>`,
+        20: `<path d="M37 90q9-13 18 0M65 90q9-13 18 0" fill="none" stroke="${ink}" stroke-width="5.5" stroke-linecap="round"/>`,
+        30: `<circle cx="46" cy="87" r="10.5" fill="#fff"/><circle cx="74" cy="87" r="10.5" fill="#fff"/><circle cx="47" cy="88" r="5.5" fill="${ink}"/><circle cx="75" cy="88" r="5.5" fill="${ink}"/><circle cx="49.5" cy="84.5" r="2.4" fill="#fff"/><circle cx="77.5" cy="84.5" r="2.4" fill="#fff"/>`
+      }[tier];
+      const mouth = tier === 5
+        ? `<path d="M50 105q10 9 20 0" fill="none" stroke="${ink}" stroke-width="4.5" stroke-linecap="round"/>`
+        : `<path d="M44 103h32q-3 20-16 20t-16-20z" fill="${ink}"/><path d="M52 118q8-7 16 0q-8 6-16 0z" fill="#FF7B8E"/>`;
+      const feet = `<ellipse cx="46" cy="141" rx="11" ry="6" fill="${bottom}"/><ellipse cx="74" cy="141" rx="11" ry="6" fill="${bottom}"/>`;
+      const arms = tier >= 20
+        ? `<path d="M18 100Q-2 88 5 64M102 100q20-12 13-36" fill="none" stroke="${bottom}" stroke-width="11" stroke-linecap="round"/>`
+        : "";
+      const crown = tier === 30
+        ? `<path d="M32 40l-4-28 18 13 14-23 14 23 18-13-4 28z" fill="#FFD65A" stroke="#B7791F" stroke-width="3" stroke-linejoin="round"/><circle cx="60" cy="27" r="4" fill="#FF5CA8"/>`
+        : "";
+      return `<svg class="sk-ember ${cls}" viewBox="0 0 120 150" aria-hidden="true">
+        <defs><linearGradient id="${g}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/></linearGradient></defs>
+        ${feet}${arms}<g class="flame"><path fill="url(#${g})" d="M62 8C65 32 88 40 91 60c7-4 9-11 9-17 11 13 16 32 14 52-3 30-26 45-54 45S9 125 7 96C6 77 15 61 28 50c0 9 4 16 10 18C32 42 46 21 62 8z"/></g>
+        <path class="core" fill="${core}" opacity=".9" d="M60 60c9 17 34 28 34 50 0 16-15 26-34 26s-34-10-34-26c0-22 25-33 34-50z"/>
+        <g class="eyes">${eyes}</g>${mouth}${crown}</svg>`;
+    }
+
+    /* ---- particles ---- */
+    let parts = [], raf = 0, last = 0;
+    function size() {
+      if (!canvas || !ctx) return;
+      const d = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = window.innerWidth * d;
+      canvas.height = window.innerHeight * d;
+      ctx.setTransform(d, 0, 0, d, 0, 0);
+    }
+    window.addEventListener("resize", size);
+    size();
+
+    function burst(x, y, n, colors, { speed = 9, angle = -Math.PI / 2, spread = Math.PI * 2, gravity = 0.25, life = 80, spark = false } = {}) {
+      if (!ctx || cfg().reducedMotion) return;
+      if (window.innerWidth < 640) n = Math.round(n * 0.6);
+      for (let i = 0; i < n; i++) {
+        const a = angle + (Math.random() - 0.5) * spread;
+        const v = speed * (0.35 + Math.random() * 0.65);
+        parts.push({
+          x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: gravity,
+          life: life * (0.6 + Math.random() * 0.6), age: 0,
+          r: spark ? 2 + Math.random() * 2 : 4 + Math.random() * 5,
+          rot: Math.random() * 6, spin: (Math.random() - 0.5) * 0.35, c: pick(colors), spark
+        });
+      }
+      if (!raf) { last = performance.now(); raf = requestAnimationFrame(tick); }
+    }
+
+    function tick(now) {
+      if (!ctx) { raf = 0; return; }
+      const k = Math.min(3, (now - last) / 16.67);
+      last = now;
+      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      parts = parts.filter((p) => (p.age += k) < p.life && p.y < window.innerHeight + 30);
+      for (const p of parts) {
+        p.vx *= Math.pow(0.975, k);
+        p.vy = p.vy * Math.pow(0.975, k) + p.g * k;
+        p.x += p.vx * k;
+        p.y += p.vy * k;
+        p.rot += p.spin * k;
+        ctx.globalAlpha = Math.min(1, (p.life - p.age) / 20);
+        ctx.fillStyle = ctx.strokeStyle = p.c;
+        if (p.spark) {
+          ctx.lineWidth = p.r;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x - p.vx * 2.5, p.y - p.vy * 2.5);
+          ctx.stroke();
+        } else {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.scale(1, Math.cos(p.age * 0.2 + p.rot));
+          ctx.beginPath();
+          if (ctx.roundRect) ctx.roundRect(-p.r, -p.r * 0.6, p.r * 2, p.r * 1.2, 3);
+          else ctx.rect(-p.r, -p.r * 0.6, p.r * 2, p.r * 1.2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+      ctx.globalAlpha = 1;
+      raf = parts.length ? requestAnimationFrame(tick) : 0;
+    }
+
+    /* ---- synthesized sound (no external files) ---- */
+    let ac = null, master = null, live = [];
+    function audio() {
+      try {
+        if (!ac) {
+          const A = window.AudioContext || window.webkitAudioContext;
+          if (!A) return null;
+          ac = new A();
+          master = ac.createGain();
+          master.gain.value = 0.5;
+          master.connect(ac.destination);
+        }
+        if (ac.state === "suspended") ac.resume().catch(() => {});
+        return ac;
+      } catch {
+        return null;
+      }
+    }
+    function note(f, at, dur, vol = 0.18, type = "triangle") {
+      const s = cfg();
+      if (!s.enabled || !s.sound) return;
+      const ctxAudio = audio();
+      if (!ctxAudio || !master) return;
+      try {
+        const t = ctxAudio.currentTime + at;
+        const o = ctxAudio.createOscillator();
+        const g = ctxAudio.createGain();
+        o.type = type;
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0, t);
+        g.gain.linearRampToValueAtTime(vol, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        o.connect(g).connect(master);
+        o.onended = () => { live = live.filter((x) => x !== o); };
+        o.start(t);
+        o.stop(t + dur + 0.05);
+        live.push(o);
+      } catch {}
+    }
+    function hush() {
+      live.forEach((o) => { try { o.stop(); } catch {} });
+      live = [];
+    }
+    const SOUNDS = {
+      ding: () => { note(880, 0, 0.16, 0.08, "sine"); note(1318, 0.06, 0.22, 0.07, "sine"); },
+      miss: () => note(220, 0, 0.22, 0.07, "sine"),
+      5:  () => [659, 880, 1109].forEach((f, i) => note(f, i * 0.08, 0.32)),
+      10: () => { [523, 659, 784, 1047, 1319].forEach((f, i) => note(f, i * 0.075, 0.35)); note(262, 0, 0.6, 0.12, "sine"); },
+      20: () => {
+        [392, 523, 659, 784].forEach((f, i) => note(f, i * 0.11, 0.25));
+        [523, 659, 784, 1047].forEach((f) => note(f, 0.55, 1, 0.11));
+        note(131, 0.55, 0.9, 0.2, "sine");
+      },
+      30: () => {
+        [[523, 0], [523, 0.14], [523, 0.28], [659, 0.42], [784, 0.66], [659, 0.84]].forEach(([f, t]) => note(f, t, 0.22, 0.16, "triangle"));
+        [523, 784, 1047, 1319].forEach((f) => note(f, 1.05, 1.8, 0.11));
+        note(98, 1.05, 1.6, 0.25, "sine");
+        [1568, 2093, 2637, 3136, 2637, 3136].forEach((f, i) => note(f, 1.35 + i * 0.09, 0.3, 0.05, "sine"));
+      }
+    };
+
+    /* ---- animation helpers ---- */
+    let timers = [], anims = [], open = null;
+    const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+    function anim(target, frames, o) {
+      if (!target || typeof target.animate !== "function") return null;
+      const a = target.animate(frames, { fill: "both", ...o });
+      anims.push(a);
+      return a;
+    }
+    function clear() {
+      timers.forEach(clearTimeout);
+      timers = [];
+      anims.forEach((a) => { try { a.cancel(); } catch {} });
+      anims = [];
+      hush();
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      parts = [];
+      if (ctx) ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      if (layer) layer.replaceChildren();
+      open = null;
+    }
+    const popIn = (target, delay = 0, duration = 450) => anim(
+      target,
+      cfg().reducedMotion
+        ? [{ opacity: 0 }, { opacity: 1 }]
+        : [{ opacity: 0, transform: "scale(.3)" }, { opacity: 1, transform: "scale(1.15)", offset: 0.65 }, { opacity: 1, transform: "scale(1)" }],
+      { duration, delay, easing: "ease-out" }
+    );
+    const hop = (node, from = 150, delay = 0) => anim(
+      node,
+      cfg().reducedMotion
+        ? [{ opacity: 0 }, { opacity: 1 }]
+        : [
+            { opacity: 0, transform: `translateY(${from}px) scale(.86,1.14)` },
+            { opacity: 1, transform: "translateY(-16px) scale(.94,1.08)", offset: 0.56 },
+            { opacity: 1, transform: "translateY(4px) scale(1.1,.9)", offset: 0.78 },
+            { opacity: 1, transform: "none" }
+          ],
+      { duration: 640, delay, easing: "cubic-bezier(.22,1,.36,1)" }
+    );
+    function el(html) {
+      const t = document.createElement("template");
+      t.innerHTML = html.trim();
+      return t.content.firstChild;
+    }
+
+    function cardGlow(color, pulses) {
+      const card = document.getElementById("question-card");
+      if (!card || card.getBoundingClientRect().height === 0) return;
+      anim(
+        card,
+        [{ boxShadow: "0 0 0 0 transparent" }, { boxShadow: `0 0 0 3px ${color}, 0 0 46px ${color}88` }, { boxShadow: "0 0 0 0 transparent" }],
+        { duration: 600, iterations: pulses, fill: "none" }
+      );
+    }
+
+    function navWave(indices, color) {
+      if (cfg().reducedMotion || !Array.isArray(indices) || !indices.length) return;
+      const buttons = document.querySelectorAll(".question-map button");
+      indices.forEach((qIdx, i) => {
+        const b = buttons[qIdx];
+        if (!b) return;
+        anim(
+          b,
+          [{ transform: "none" }, { transform: "translateY(-10px) scale(1.15)", background: color, color: "#fff" }, { transform: "none" }],
+          { duration: 380, delay: i * 45, fill: "none" }
+        );
+      });
+    }
+
+    function bannerHeading(tier) {
+      if (tier === 5) return "5 in a row!";
+      if (tier === 10) return "10 in a row. On fire!";
+      if (tier === 20) return "20 in a row. Unstoppable!";
+      return "30 in a row. Legendary!";
+    }
+
+    function banner(tier, indices = []) {
+      if (!layer) return;
+      const calm = cfg().reducedMotion;
+      const c = PALETTE[tier][0];
+      const b = el(`<div class="sk-banner sk-t${tier}" style="--c:${c}">${ember(tier)}<div class="sk-bubble"><div class="t">${bannerHeading(tier)}</div><div class="s">${pick(LINES[tier])}</div></div></div>`);
+      layer.append(b);
+      const mascot = b.querySelector("svg");
+      const bubble = b.querySelector(".sk-bubble");
+
+      const life = tier === 5 ? 2400 : tier === 10 ? 3100 : 3400;
+      hop(mascot, 150, 0);
+      popIn(bubble, 380, 320);
+
+      later(() => {
+        anim(
+          b,
+          calm
+            ? [{ opacity: 1 }, { opacity: 0 }]
+            : [{ opacity: 1, transform: "translateY(0)" }, { opacity: 0, transform: "translateY(28px)" }],
+          { duration: 320, easing: "ease-in" }
+        );
+      }, life - 320);
+
+      cardGlow(c, tier === 5 ? 1 : 2);
+      navWave(indices, c);
+      later(() => {
+        const r = mascot.getBoundingClientRect();
+        const y = r.top + r.height * 0.45;
+        if (tier === 5) {
+          burst(r.left + r.width / 2, y, 20, PALETTE[5], { speed: 7, spark: true, gravity: 0.12, life: 36 });
+        } else {
+          burst(r.left + 12, y, tier >= 20 ? 70 : 52, PALETTE[tier], { speed: 12, angle: -2.2, spread: 1.5, life: 74 });
+          burst(r.right - 12, y, tier >= 20 ? 70 : 52, PALETTE[tier], { speed: 12, angle: -0.94, spread: 1.5, life: 74 });
+        }
+      }, 260);
+      later(() => b.remove(), life);
+    }
+
+    function stage(tier) {
+      if (!layer) return;
+      const calm = cfg().reducedMotion;
+      const big = tier === 30;
+      const s = el(`<div class="sk-stage sk-t${tier}" role="dialog" aria-label="${tier} correct in a row">
+        ${big && !calm ? '<div class="sk-rays"></div><div class="sk-ring" style="color:#7DD3FC"></div><div class="sk-ring" style="color:#FFD65A"></div><div class="sk-ring" style="color:#FF5CA8"></div>' : ""}
+        ${ember(tier, "hero")}
+        <div class="sk-num">${calm ? tier : 0}</div>
+        <div class="sk-title">${big ? "LEGENDARY!" : "Unstoppable!"}</div>
+        <div class="sk-bubble"><div class="s">${pick(LINES[tier])}</div></div>
+        <button type="button" class="sk-go">Keep going</button>
+        <div class="sk-hint">Tap anywhere or press any key to skip</div></div>`);
+      layer.append(s);
+      const q = (x) => s.querySelector(x);
+      const hero = q(".hero");
+      const num = q(".sk-num");
+      const born = performance.now();
+
+      open = {
+        el: s,
+        born,
+        close() {
+          if (!open) return;
+          open = null;
+          timers.forEach(clearTimeout);
+          timers = [];
+          anims.forEach((a) => { try { a.cancel(); } catch {} });
+          anims = [];
+          hush();
+          if (raf) { cancelAnimationFrame(raf); raf = 0; }
+          parts = [];
+          if (ctx) ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+          s.style.pointerEvents = "none";
+          const fade = s.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: "both" });
+          fade.onfinish = () => s.remove();
+        }
+      };
+
+      s.addEventListener("click", () => { if (open && performance.now() - born > 450) open.close(); });
+      anim(s, [{ opacity: 0 }, { opacity: 1 }], { duration: big ? 380 : 250 });
+
+      hop(hero, 420, big ? 250 : 0);
+      popIn(num, big ? 650 : 350);
+      popIn(q(".sk-title"), big ? 1050 : 750);
+      popIn(q(".sk-bubble"), big ? 1350 : 950, 360);
+      popIn(q(".sk-go"), big ? 1700 : 1100);
+
+      if (!calm) {
+        const from = big ? 650 : 350;
+        const dur = big ? 650 : 500;
+        for (let i = 1; i <= tier; i++) {
+          later(() => { num.textContent = String(i); }, from + dur * Math.sqrt(i / tier));
+        }
+        const corners = (n, colors) => {
+          burst(0, window.innerHeight, n, colors, { speed: window.innerHeight / 34 + 6, angle: -1.15, spread: 0.7, gravity: 0.28, life: 130 });
+          burst(window.innerWidth, window.innerHeight, n, colors, { speed: window.innerHeight / 34 + 6, angle: -1.99, spread: 0.7, gravity: 0.28, life: 130 });
+        };
+        later(() => corners(big ? 120 : 90, PALETTE[tier]), big ? 1050 : 650);
+        for (let i = 0; i < (big ? 26 : 14); i++) {
+          later(() => burst(Math.random() * window.innerWidth, window.innerHeight + 10, 3, PALETTE[tier], { speed: 9, spread: 0.5, gravity: -0.04, life: 90, spark: true }), 300 + i * 150);
+        }
+        if (big) {
+          s.querySelectorAll(".sk-ring").forEach((r, i) =>
+            anim(r, [{ opacity: 0.9, transform: "scale(.3)" }, { opacity: 0, transform: "scale(9)" }],
+              { duration: 900, delay: 700 + i * 170, fill: "none", easing: "ease-out" })
+          );
+          later(() => anim(s, [0, -9, 8, -6, 5, -2, 0].map((x) => ({ translate: `${x}px ${-x / 2}px` })), { duration: 450, fill: "none" }), 660);
+          [1250, 1650, 2050, 2500, 2950, 3500].forEach((t, i) =>
+            later(() => burst(window.innerWidth * (i % 2 ? 0.78 : 0.22) + (Math.random() - 0.5) * 90, window.innerHeight * (0.16 + Math.random() * 0.3), 60, [pick(PALETTE[30]), "#fff"], { speed: 9, gravity: 0.1, life: 55, spark: true }), t)
+          );
+          later(() => corners(70, PALETTE[30]), 2300);
+          later(() => anim(hero, [{ transform: "translateY(0)" }, { transform: "translateY(-14px)" }], { duration: 650, iterations: Infinity, direction: "alternate", easing: "ease-in-out", fill: "none" }), 1100);
+        }
+      }
+      later(() => { if (open && open.el === s) open.close(); }, big ? 7000 : 4200);
+    }
+
+    // While a full-screen stage is up, capture keys so Enter / 1-4 / A-D / Arrows never leak into the quiz.
+    window.addEventListener("keydown", (e) => {
+      if (!open || e.ctrlKey || e.metaKey || e.altKey || e.key === "Tab") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat && performance.now() - open.born > 450) open.close();
+    }, true);
+
+    function celebrate(tier, { indices = [], force = false } = {}) {
+      const s = cfg();
+      if (!force && !s.enabled) return;
+      if (!TIERS.includes(tier)) return;
+      clear();
+      if (layer) layer.classList.toggle("sk-calm", s.reducedMotion);
+      if (s.sound && (force || s.enabled)) SOUNDS[tier]();
+      if (tier >= 20 && s.fullscreen) stage(tier);
+      else banner(tier, indices);
+    }
+
+    function syncChipVisibility() {
+      const box = document.getElementById("sk-chip");
+      if (!box) return;
+      box.classList.toggle("hidden", !cfg().showChip);
+    }
+
+    function chip(n, event) {
+      const box = document.getElementById("sk-chip");
+      if (!box) return;
+      syncChipVisibility();
+      const count = Math.max(0, Number(n) || 0);
+      const reached = [...TIERS].reverse().find((t) => count >= t);
+      const next = TIERS.find((t) => t > count);
+      const prev = reached || 0;
+      box.style.setProperty("--c", reached ? PALETTE[reached][0] : count ? "var(--primary)" : "var(--text-muted)");
+      box.classList.toggle("hot", Boolean(reached));
+      const countEl = document.getElementById("sk-count");
+      const barEl = document.getElementById("sk-bar");
+      const nextEl = document.getElementById("sk-next");
+      if (countEl) countEl.textContent = String(count);
+      if (barEl) barEl.style.width = next ? `${((count - prev) / (next - prev)) * 100}%` : "100%";
+      if (nextEl) nextEl.textContent = next ? `next: ${next}` : "max!";
+      box.classList.remove("bump", "lost");
+      void box.offsetWidth;
+      if (event && !cfg().reducedMotion) box.classList.add(event);
+    }
+
+    return {
+      celebrate,
+      chip,
+      clear,
+      hush,
+      syncChipVisibility,
+      unlock: () => { if (cfg().enabled && cfg().sound) audio(); },
+      correct(n, indices = []) {
+        chip(n, "bump");
+        if (!cfg().enabled) return;
+        if (TIERS.includes(n)) later(() => celebrate(n, { indices }), 280);
+        else SOUNDS.ding();
+      },
+      wrong() {
+        clear();
+        chip(0, "lost");
+        if (cfg().enabled) SOUNDS.miss();
+      }
+    };
+  })();
+
   // App State
   let state = {
     subjects: [],
@@ -140,6 +661,12 @@
     pasteJsonError: document.getElementById("paste-json-error"),
 
     modalSettings: document.getElementById("modal-settings"),
+    themePickerGrid: document.getElementById("theme-picker-grid"),
+    streakEnabledToggle: document.getElementById("streak-enabled-toggle"),
+    streakChipToggle: document.getElementById("streak-chip-toggle"),
+    streakSoundToggle: document.getElementById("streak-sound-toggle"),
+    streakFullscreenToggle: document.getElementById("streak-fullscreen-toggle"),
+    streakReducedMotionToggle: document.getElementById("streak-reduced-motion-toggle"),
     autoBackupSetting: document.getElementById("auto-backup-setting"),
     autoBackupToggle: document.getElementById("auto-backup-toggle"),
     gistIdInput: document.getElementById("gist-id-input"),
@@ -164,7 +691,10 @@
     const normalize = (value) =>
       String(value ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
     const options = Array.isArray(item.o) ? item.o.map(normalize).sort() : [];
-    return JSON.stringify([normalize(item.q), options]);
+    const isTf = item.type === "tf" ||
+      (options.length === 2 && options[0] === "false" && options[1] === "true");
+    const qText = isTf ? stripTfPrefix(item.q) : item.q;
+    return JSON.stringify([normalize(qText), options]);
   }
 
   function getQuestionTopic(topic) {
@@ -273,12 +803,29 @@
     };
   }
 
+  function getLectureMissedQuestionKey(item) {
+    item = item || {};
+    const options = Array.isArray(item.o) ? item.o : [];
+    if (options.length > 0) return getWrongBankQuestionId(item);
+    return normalizeQuestionText(stripTfPrefix(item.q));
+  }
+
   function appendUniqueLectureMissedQuestion(items, item) {
     const normalized = normalizeLectureMissedQuestion(item);
     if (!normalized) return;
-    const questionKey = normalizeQuestionText(normalized.q);
-    if (!items.some((existing) => normalizeQuestionText(existing.q) === questionKey)) {
+    const questionKey = getLectureMissedQuestionKey(normalized);
+    const existingIndex = items.findIndex((existing) => getLectureMissedQuestionKey(existing) === questionKey);
+    if (existingIndex === -1) {
       items.push(normalized);
+    } else {
+      const existing = items[existingIndex];
+      const existingStreak = Number(existing.streak) || 0;
+      const incomingStreak = Number(normalized.streak) || 0;
+      if (incomingStreak > existingStreak ||
+        (incomingStreak === existingStreak &&
+          getSafeTimestamp(item?.updatedAt) > getSafeTimestamp(existing?.updatedAt))) {
+        items[existingIndex] = normalized;
+      }
     }
   }
 
@@ -345,8 +892,8 @@
       streak: 0,
       ...(typeof question.e === "string" ? { e: question.e } : {})
     });
-    const questionKey = normalizeQuestionText(freshItem.q);
-    const index = subject.lectureMissed[key].findIndex((item) => normalizeQuestionText(item.q) === questionKey);
+    const questionKey = getLectureMissedQuestionKey(freshItem);
+    const index = subject.lectureMissed[key].findIndex((item) => getLectureMissedQuestionKey(item) === questionKey);
     if (index === -1) subject.lectureMissed[key].push(freshItem);
     else subject.lectureMissed[key][index] = freshItem;
   }
@@ -354,8 +901,12 @@
   function findLectureMissedQuestion(subject, lectureKey, question) {
     const key = normalizeLectureTitle(lectureKey);
     if (!Array.isArray(subject.lectureMissed?.[key])) return null;
-    const questionKey = normalizeQuestionText(question.q);
-    const index = subject.lectureMissed[key].findIndex((item) => normalizeQuestionText(item.q) === questionKey);
+    const questionKey = getLectureMissedQuestionKey({
+      type: question.type,
+      q: question.q,
+      o: question.originalO ?? question.o
+    });
+    const index = subject.lectureMissed[key].findIndex((item) => getLectureMissedQuestionKey(item) === questionKey);
     return index === -1 ? null : { key, index, item: subject.lectureMissed[key][index] };
   }
 
@@ -625,6 +1176,51 @@
     state.subjects = syncMerge.filterTombstonedData(
       normalizedSubjects, state.deletedSubjectIds, state.deletedQuizIds
     );
+    let collapsedDuplicates = 0;
+    state.subjects = state.subjects.map((subject) => {
+      const nextWrongBank = [];
+      const wrongIndexByKey = new Map();
+      for (const rawItem of Array.isArray(subject.wrongBank) ? subject.wrongBank : []) {
+        const item = normalizeWrongBankItem(rawItem);
+        const key = getWrongBankQuestionId(item);
+        const existingIndex = wrongIndexByKey.get(key);
+        if (existingIndex === undefined) {
+          wrongIndexByKey.set(key, nextWrongBank.length);
+          nextWrongBank.push(item);
+        } else {
+          collapsedDuplicates++;
+          const existing = nextWrongBank[existingIndex];
+          const existingStreak = Number(existing.streak) || 0;
+          const incomingStreak = Number(item.streak) || 0;
+          if (incomingStreak > existingStreak ||
+            (incomingStreak === existingStreak &&
+              getSafeTimestamp(item.updatedAt) > getSafeTimestamp(existing.updatedAt))) {
+            nextWrongBank[existingIndex] = item;
+          }
+        }
+      }
+      const nextLectureMissed = {};
+      for (const [rawKey, rawItems] of Object.entries(subject.lectureMissed || {})) {
+        const key = normalizeLectureTitle(rawKey);
+        const list = Array.isArray(rawItems) ? rawItems : [];
+        const deduped = [];
+        for (const rawItem of list) {
+          const beforeLen = deduped.length;
+          const normalized = normalizeLectureMissedQuestion(rawItem);
+          if (!normalized) continue;
+          const itemKey = getLectureMissedQuestionKey(normalized);
+          const alreadyExists = deduped.some((existing) => getLectureMissedQuestionKey(existing) === itemKey);
+          appendUniqueLectureMissedQuestion(deduped, rawItem);
+          if (alreadyExists && deduped.length === beforeLen) collapsedDuplicates++;
+        }
+        if (deduped.length > 0) nextLectureMissed[key] = deduped;
+      }
+      return {
+        ...subject,
+        wrongBank: nextWrongBank,
+        lectureMissed: nextLectureMissed
+      };
+    });
     const needsTombstoneFilter = state.subjects.length !== normalizedSubjects.length ||
       state.subjects.some((subject, index) => subject.quizzes.length !== normalizedSubjects[index]?.quizzes.length);
     state.pendingQuiz = data.pendingQuiz || null;
@@ -645,6 +1241,12 @@
       if (state.session.mode === "normal" || state.session.mode === "exam") {
         state.session.trackWrongAnswers = true;
         state.session.mode = "practice";
+      }
+      if (!Number.isFinite(Number(state.session.streakCount)) || Number(state.session.streakCount) < 0) {
+        state.session.streakCount = 0;
+      }
+      if (!Array.isArray(state.session.streakIndices)) {
+        state.session.streakIndices = [];
       }
       state.session.questions = state.session.questions.map((question) => {
         if (!question || typeof question !== "object" || question.type === "essay") return question;
@@ -668,12 +1270,15 @@
     if (activeSession && !state.session) {
       storageRemove(STORAGE_KEYS.ACTIVE_SESSION).catch(() => {});
     }
-    if (needsLectureMissedBackfill || needsTfRepair) {
+    if (collapsedDuplicates > 0) {
+      console.info(`QuizForge: collapsed ${collapsedDuplicates} duplicate wrongBank/lectureMissed ${collapsedDuplicates === 1 ? "entry" : "entries"} during loadStorage().`);
+    }
+    if (needsLectureMissedBackfill || needsTfRepair || collapsedDuplicates > 0) {
       await storageSet({ [STORAGE_KEYS.SUBJECTS]: state.subjects }).catch((error) => {
         console.error("Unable to save per-lecture missed-question migration:", error);
       });
     }
-    if (needsTombstoneFilter || needsLectureMissedBackfill || needsTfRepair) {
+    if (needsTombstoneFilter || needsLectureMissedBackfill || needsTfRepair || collapsedDuplicates > 0) {
       await saveState().catch((error) => {
         console.error("Unable to apply saved deletion tombstones:", error);
       });
@@ -746,7 +1351,7 @@
       updatedAt: Math.max(getSafeTimestamp(local.updatedAt), getSafeTimestamp(remote.updatedAt)),
       quizzes,
       wrongBank,
-      lectureMissed: latest.lectureMissed,
+      lectureMissed: mergeLectureMissedMaps(latest.lectureMissed, earlier.lectureMissed),
       topicStats: mergeTopicStats(local.topicStats, remote.topicStats)
     });
   }
@@ -1131,6 +1736,7 @@
       document.querySelectorAll(".modal-backdrop").forEach((modal) => {
         modal.classList.toggle("hidden", modal.id !== target.modal);
       });
+      syncSettingsGearState(!els.modalSettings.classList.contains("hidden"));
 
       if (viewName === "subject" && !state.subjects.some((subject) => subject.id === subjectId)) {
         viewName = "home";
@@ -1194,6 +1800,7 @@
   }
 
   function showView(viewName) {
+    if (viewName !== "player") Streak.clear();
     syncViewHistory(viewName);
     Object.entries(views).forEach(([key, el]) => {
       el.classList.toggle("hidden", key !== viewName);
@@ -1416,11 +2023,7 @@
     const saturationValue = Number(saturation.toFixed(2));
     return {
       "--topic-hue": `${hueValue}`,
-      "--topic-saturation": `${saturationValue}%`,
-      "--topic-bg": `linear-gradient(135deg, hsl(${hueValue}, ${saturationValue}%, 12.5%) 0%, hsl(${hueValue}, ${saturationValue}%, 8.5%) 100%)`,
-      "--topic-border": `hsla(${hueValue}, ${saturationValue}%, 36%, 0.42)`,
-      "--topic-accent": `hsl(${hueValue}, ${saturationValue}%, 42%)`,
-      "--topic-text": `hsl(${hueValue}, 68%, 68%)`
+      "--topic-saturation": `${saturationValue}%`
     };
   }
 
@@ -1595,13 +2198,37 @@
           deletedSubjectIds: state.deletedSubjectIds
         };
         state.deletedQuizIds = { ...state.deletedQuizIds, [quizId]: deletedAt };
-        state.subjects = state.subjects.map((subject) => subject.id === subj.id
-          ? {
-            ...subject,
-            quizzes: subject.quizzes.filter((item) => getQuizStorageId(item) !== quizId),
-            updatedAt: deletedAt
+        state.subjects = state.subjects.map((subject) => {
+          if (subject.id !== subj.id) return subject;
+          const remainingQuizzes = subject.quizzes.filter((item) => getQuizStorageId(item) !== quizId);
+          const groupKey = normalizeLectureTitle(cleanLectureTitle(quiz.title));
+          const nextLectureMissed = { ...(subject.lectureMissed || {}) };
+          if (Object.prototype.hasOwnProperty.call(nextLectureMissed, groupKey)) {
+            const remainingGroupQuizzes = remainingQuizzes.filter(
+              (item) => normalizeLectureTitle(cleanLectureTitle(item.title)) === groupKey
+            );
+            if (remainingGroupQuizzes.length === 0) {
+              delete nextLectureMissed[groupKey];
+            } else {
+              const remainingKeys = new Set(
+                remainingGroupQuizzes.flatMap((item) =>
+                  (item.questions || []).map((q) => getLectureMissedQuestionKey(q))
+                )
+              );
+              const pruned = (nextLectureMissed[groupKey] || []).filter((item) =>
+                remainingKeys.has(getLectureMissedQuestionKey(item))
+              );
+              if (pruned.length === 0) delete nextLectureMissed[groupKey];
+              else nextLectureMissed[groupKey] = pruned;
+            }
           }
-          : subject);
+          return {
+            ...subject,
+            quizzes: remainingQuizzes,
+            lectureMissed: nextLectureMissed,
+            updatedAt: deletedAt
+          };
+        });
         try {
           await saveState();
         } catch (error) {
@@ -1864,6 +2491,7 @@
       });
 
     answerSavePromise = Promise.resolve();
+    Streak.clear();
     state.currentSubjectId = subjectId;
     state.session = {
       subjectId,
@@ -1874,9 +2502,12 @@
       ...(lectureKey ? { lectureKey: normalizeLectureTitle(lectureKey) } : {}),
       ...(lectureTitle ? { lectureTitle } : {}),
       questions: orderedQuestions,
-      currentIndex: 0
+      currentIndex: 0,
+      streakCount: 0,
+      streakIndices: []
     };
 
+    Streak.chip(0);
     persistSession();
     showView("player");
     renderPlayer();
@@ -1992,6 +2623,7 @@
     els.playerQuizTitle.textContent = session.title;
     els.playerModePill.classList.toggle("hidden", session.mode !== "retry");
     els.playerProgressText.textContent = `${idx + 1} / ${total}`;
+    Streak.chip(session.streakCount || 0);
 
     // Progress reflects the current position; answer totals remain available at a glance.
     let correctCount = 0;
@@ -2144,11 +2776,26 @@
 
       if (!answered) {
         btn.addEventListener("click", () => {
+          Streak.unlock();
           current.selectedAnswer = optText;
           current.isCorrect = optText === current.correctAnswer;
           recordQuestionAnswer(session, current);
+          if (current.type !== "essay") {
+            if (current.isCorrect) {
+              session.streakCount = (Number(session.streakCount) || 0) + 1;
+              if (!Array.isArray(session.streakIndices)) session.streakIndices = [];
+              session.streakIndices.push(idx);
+            } else {
+              session.streakCount = 0;
+              session.streakIndices = [];
+            }
+          }
           persistAnswerState();
           renderPlayer();
+          if (current.type !== "essay") {
+            if (current.isCorrect) Streak.correct(session.streakCount, [...session.streakIndices]);
+            else Streak.wrong();
+          }
         });
       }
 
@@ -2234,6 +2881,33 @@
           normalizedItem.nextReview = now;
           subject.wrongBank[subject.wrongBank.indexOf(bankItem)] = normalizedItem;
         }
+        if (subject.lectureMissed && typeof subject.lectureMissed === "object" && !Array.isArray(subject.lectureMissed)) {
+          const retryKey = getLectureMissedQuestionKey({
+            type: question.type,
+            q: question.q,
+            o: question.originalO ?? question.o
+          });
+          const retryNormQ = normalizeQuestionText(stripTfPrefix(question.q));
+          for (const key of Object.keys(subject.lectureMissed)) {
+            const items = subject.lectureMissed[key];
+            if (!Array.isArray(items)) continue;
+            if (normalizedItem.streak >= 3) {
+              subject.lectureMissed[key] = items.filter((item) => {
+                const itemKey = getLectureMissedQuestionKey(item);
+                return itemKey !== retryKey &&
+                  !(Array.isArray(item.o) && item.o.length === 0 && normalizeQuestionText(stripTfPrefix(item.q)) === retryNormQ);
+              });
+            } else {
+              for (const item of items) {
+                const itemKey = getLectureMissedQuestionKey(item);
+                if (itemKey === retryKey ||
+                  (Array.isArray(item.o) && item.o.length === 0 && normalizeQuestionText(stripTfPrefix(item.q)) === retryNormQ)) {
+                  item.streak = normalizedItem.streak;
+                }
+              }
+            }
+          }
+        }
         wrongBankUpdated = true;
       }
     }
@@ -2243,6 +2917,7 @@
   async function finishQuizSession() {
     const session = state.session;
     if (!session) return;
+    Streak.clear();
 
     if (essaySaveTimer) {
       clearTimeout(essaySaveTimer);
@@ -2423,7 +3098,125 @@
     }
   }
 
-  // Modals
+  // Modals & Settings helpers
+  function syncSettingsGearState(isOpen) {
+    document.querySelectorAll(".settings-gear-btn").forEach((btn) => {
+      btn.classList.toggle("is-open", Boolean(isOpen));
+      btn.setAttribute("aria-expanded", String(Boolean(isOpen)));
+    });
+  }
+
+  function switchSettingsTab(tabName) {
+    const tabs = [...document.querySelectorAll(".settings-tab")];
+    const panels = [...document.querySelectorAll(".settings-tabpanel")];
+    const labels = { appearance: "Appearance", streaks: "Streaks", data: "Sync & Data" };
+    tabs.forEach((tab) => {
+      const active = tab.dataset.settingsTab === tabName;
+      tab.classList.toggle("is-active", active);
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+    });
+    panels.forEach((panel) => {
+      panel.classList.toggle("hidden", panel.dataset.settingsPanel !== tabName);
+    });
+    const titleEl = document.getElementById("settings-section-title");
+    if (titleEl && labels[tabName]) titleEl.textContent = labels[tabName];
+  }
+
+  function renderThemePicker() {
+    if (!els.themePickerGrid) return;
+    const activeTheme = document.documentElement.dataset.theme || "midnight";
+    els.themePickerGrid.replaceChildren(...THEMES.map((theme) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `theme-option${theme.id === activeTheme ? " is-active" : ""}`;
+      btn.dataset.themeId = theme.id;
+      btn.setAttribute("role", "radio");
+      btn.setAttribute("aria-checked", String(theme.id === activeTheme));
+
+      const left = document.createElement("span");
+      left.className = "theme-option-left";
+
+      const dots = document.createElement("span");
+      dots.className = "theme-dots";
+      dots.setAttribute("aria-hidden", "true");
+      [theme.bg, theme.surface, theme.primary].forEach((color) => {
+        const dot = document.createElement("span");
+        dot.className = "theme-dot";
+        dot.style.background = color;
+        dots.appendChild(dot);
+      });
+
+      const nameWrap = document.createElement("span");
+      nameWrap.className = "theme-option-name";
+      nameWrap.textContent = theme.name;
+      if (theme.id === "midnight") {
+        const def = document.createElement("span");
+        def.className = "theme-option-default";
+        def.textContent = "Default";
+        nameWrap.appendChild(def);
+      }
+
+      left.append(dots, nameWrap);
+
+      const check = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      check.setAttribute("class", "theme-option-check");
+      check.setAttribute("width", "14");
+      check.setAttribute("height", "14");
+      check.setAttribute("viewBox", "0 0 24 24");
+      check.setAttribute("fill", "none");
+      check.setAttribute("stroke", "currentColor");
+      check.setAttribute("stroke-width", "2.2");
+      check.setAttribute("stroke-linecap", "round");
+      check.setAttribute("stroke-linejoin", "round");
+      check.setAttribute("aria-hidden", "true");
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", "M20 6L9 17l-5-5");
+      check.appendChild(path);
+
+      btn.append(left, check);
+      btn.addEventListener("click", () => applyTheme(theme.id));
+      return btn;
+    }));
+  }
+
+  function syncStreakSettingsUI() {
+    const s = StreakSettings.get();
+    if (els.streakEnabledToggle) els.streakEnabledToggle.checked = s.enabled;
+    if (els.streakChipToggle) els.streakChipToggle.checked = s.showChip;
+    if (els.streakSoundToggle) {
+      els.streakSoundToggle.checked = s.sound;
+      els.streakSoundToggle.disabled = !s.enabled;
+    }
+    if (els.streakFullscreenToggle) {
+      els.streakFullscreenToggle.checked = s.fullscreen;
+      els.streakFullscreenToggle.disabled = !s.enabled;
+    }
+    if (els.streakReducedMotionToggle) {
+      els.streakReducedMotionToggle.checked = s.reducedMotion;
+      els.streakReducedMotionToggle.disabled = !s.enabled;
+    }
+    document.querySelectorAll("[data-streak-dependent]").forEach((row) => {
+      row.classList.toggle("is-disabled", !s.enabled);
+    });
+    Streak.syncChipVisibility();
+  }
+
+  function openSettings() {
+    Streak.clear();
+    els.importStatus.classList.add("hidden");
+    els.importFileInput.value = "";
+    syncStreakSettingsUI();
+    renderThemePicker();
+    syncSettingsGearState(true);
+    openModal(els.modalSettings);
+  }
+
+  function closeSettings({ historyBack = false } = {}) {
+    syncSettingsGearState(false);
+    closeModal(els.modalSettings, { historyBack });
+  }
+
   function openModal(modalEl) {
     if (!modalEl) return;
     if (!modalEl.classList.contains("hidden") && window.history.state?.modal === modalEl.id) return;
@@ -2432,10 +3225,12 @@
       window.history.pushState({ ...current, modal: modalEl.id }, "", window.location.href);
     }
     modalEl.classList.remove("hidden");
+    if (modalEl === els.modalSettings) syncSettingsGearState(true);
   }
 
   function closeModal(modalEl, { historyBack = false } = {}) {
     if (!modalEl) return;
+    if (modalEl === els.modalSettings) syncSettingsGearState(false);
     const current = window.history.state;
     if (historyBack && current?.quizForge && current.modal === modalEl.id) {
       window.history.back();
@@ -2487,6 +3282,11 @@
   }
 
   function handlePlayerKeydown(event) {
+    if (event.key === "Escape" && !els.modalSettings.classList.contains("hidden")) {
+      event.preventDefault();
+      closeSettings({ historyBack: true });
+      return;
+    }
     if (
       event.repeat || event.ctrlKey || event.metaKey || event.altKey ||
       views.player.classList.contains("hidden") ||
@@ -2499,6 +3299,7 @@
     if (optionIndex >= 0) {
       const option = els.optionsContainer.querySelectorAll(".option-btn")[optionIndex];
       if (option && !option.disabled) {
+        Streak.unlock();
         event.preventDefault();
         option.click();
       }
@@ -2599,7 +3400,74 @@ ${JSON.stringify(selected, null, 2)}`;
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const id = btn.getAttribute("data-close-modal");
-        closeModal(document.getElementById(id), { historyBack: true });
+        if (id === "modal-settings") closeSettings({ historyBack: true });
+        else closeModal(document.getElementById(id), { historyBack: true });
+      });
+    });
+
+    // Settings modal backdrop click
+    els.modalSettings.addEventListener("click", (e) => {
+      if (e.target === els.modalSettings) closeSettings({ historyBack: true });
+    });
+
+    // Settings tabs + ArrowLeft/ArrowRight navigation
+    const settingsTabs = [...document.querySelectorAll(".settings-tab")];
+    settingsTabs.forEach((tab, index) => {
+      tab.addEventListener("click", () => switchSettingsTab(tab.dataset.settingsTab));
+      tab.addEventListener("keydown", (e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        const dir = e.key === "ArrowRight" ? 1 : -1;
+        const next = settingsTabs[(index + dir + settingsTabs.length) % settingsTabs.length];
+        switchSettingsTab(next.dataset.settingsTab);
+        next.focus();
+      });
+    });
+
+    // Streak settings live bindings
+    if (els.streakEnabledToggle) {
+      els.streakEnabledToggle.addEventListener("change", () => {
+        const enabled = els.streakEnabledToggle.checked;
+        StreakSettings.update({ enabled });
+        if (!enabled) Streak.clear();
+        syncStreakSettingsUI();
+      });
+    }
+    if (els.streakChipToggle) {
+      els.streakChipToggle.addEventListener("change", () => {
+        StreakSettings.update({ showChip: els.streakChipToggle.checked });
+        syncStreakSettingsUI();
+      });
+    }
+    if (els.streakSoundToggle) {
+      els.streakSoundToggle.addEventListener("change", () => {
+        const sound = els.streakSoundToggle.checked;
+        StreakSettings.update({ sound });
+        if (!sound) Streak.hush();
+        syncStreakSettingsUI();
+      });
+    }
+    if (els.streakFullscreenToggle) {
+      els.streakFullscreenToggle.addEventListener("change", () => {
+        StreakSettings.update({ fullscreen: els.streakFullscreenToggle.checked });
+        syncStreakSettingsUI();
+      });
+    }
+    if (els.streakReducedMotionToggle) {
+      els.streakReducedMotionToggle.addEventListener("change", () => {
+        StreakSettings.update({ reducedMotion: els.streakReducedMotionToggle.checked });
+        syncStreakSettingsUI();
+      });
+    }
+
+    // Preview milestone buttons
+    document.querySelectorAll("[data-preview-tier]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tier = Number(btn.getAttribute("data-preview-tier"));
+        if (!tier) return;
+        Streak.unlock();
+        closeSettings();
+        setTimeout(() => Streak.celebrate(tier, { force: true }), 80);
       });
     });
 
@@ -2842,19 +3710,19 @@ ${JSON.stringify(selected, null, 2)}`;
     els.questionCard.addEventListener("touchcancel", () => { touchStart = null; }, { passive: true });
 
     document.getElementById("exit-quiz-btn").addEventListener("click", () => {
+      Streak.clear();
       navigateBackTo("subject", state.currentSubjectId);
     });
 
     document.getElementById("results-back-subject-btn").addEventListener("click", () => {
+      Streak.clear();
       state.session = null;
       navigateBackTo("subject", state.currentSubjectId);
     });
 
     // Settings & Backup
     document.getElementById("settings-btn").addEventListener("click", () => {
-      els.importStatus.classList.add("hidden");
-      els.importFileInput.value = "";
-      openModal(els.modalSettings);
+      openSettings();
     });
 
     els.exportBackupBtn.addEventListener("click", () => {
@@ -3048,6 +3916,11 @@ ${JSON.stringify(selected, null, 2)}`;
       });
     }
     await loadStorage();
+    applyTheme(getSavedTheme(), { persist: false });
+    StreakSettings.load();
+    syncStreakSettingsUI();
+    renderThemePicker();
+    switchSettingsTab("appearance");
     initializeNavigationHistory();
     els.autoBackupSetting.classList.toggle("hidden", !isExtension);
     els.autoBackupToggle.checked = state.autoBackupEnabled;

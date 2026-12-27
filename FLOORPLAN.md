@@ -67,7 +67,7 @@ QuizForge is a dual-mode academic quiz tool:
 - `content.js`: unused `findLatestQuiz()` function (line 1102).
 - `content.js`: `#qf-ob-mode-wrap` uses class `hidden` (line 493) while toggle helpers use `.qf-hidden` (line 562).
 - `content.js`: `setStatus()` message uses `n` in Oral Biology mode (line 616).
-- `quizforge.js`: `mergeSubjectData()` overwrites `lectureMissed` with `latest.lectureMissed` (line 1282) instead of merging via `mergeLectureMissedMaps()`.
+- `quizforge.js`: `mergeSubjectData()` merges `lectureMissed` via `mergeLectureMissedMaps(latest.lectureMissed, earlier.lectureMissed)` (fixed 2026-12-27; retry mastery sync, T/F prefix key alignment, `loadStorage()` dedupe logging, and `lectureMissed` orphan cleanup on quiz delete also applied).
 - `quizforge.js`: `triggerAutoBackup()` uses a `data:application/json;charset=utf-8,...` URL (line 1040).
 - `quizforge.js`: `githubToken` is stored in plaintext in `chrome.storage.local` / `localStorage` fallback.
 - `sw.js`: `APP_ASSETS` (`quizforge-pwa-v3`) omits `./theme-init.js` and `./index.html`.
@@ -83,3 +83,4 @@ QuizForge is a dual-mode academic quiz tool:
 - `8fbf90c`–`cb8659f` (2026-12-22) — Left-sidebar docking, Helium default, Oral Biology overflow & T/F retry fix (`Success`)
 - `uncommitted` (unknown) — Local edits to `content.js`, `parser.js`, `quizforge.html`, `quizforge.js`, `styles.css`, `theme-init.js` (`Unknown`)
 - `docs-baseline` (2026-12-27) — Created `FLOORPLAN.md`, `docs/HISTORY.md`, `AGENTS.md` (`Success`)
+- `wrong-bank-sync` (2026-12-27) — Fixed `mergeSubjectData()` `lectureMissed` merge, `retry` -> `lectureMissed` mastery sync, T/F prefix key alignment + `loadStorage()` dedupe logging, and `lectureMissed` orphan cleanup on quiz delete (`Success`)

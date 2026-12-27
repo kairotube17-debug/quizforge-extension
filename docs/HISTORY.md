@@ -85,3 +85,20 @@
 - **Status:** `Success`
 - **Commit:** `HEAD` (see latest local commit after this entry)
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 8 — Wrong-Answer Bank & `lectureMissed` Sync/Dedupe Fixes
+- **Date:** 2026-12-27
+- **Goal:** Fix count mismatch between Wrong-Answer Bank (`wrongBank`) and per-lecture `missed` counts (`lectureMissed`).
+- **Change:** Updated `quizforge.js`:
+  1. `mergeSubjectData()` now calls `mergeLectureMissedMaps(latest.lectureMissed, earlier.lectureMissed)` instead of overwriting with `latest.lectureMissed`.
+  2. `recordQuestionAnswer()` (`session.mode === "retry"`) now syncs `streak` updates and `streak >= 3` removals back into matching `subject.lectureMissed` entries.
+  3. `getWrongBankQuestionId()` strips T/F prefix for T/F items; added `getLectureMissedQuestionKey()` and updated `appendUniqueLectureMissedQuestion()`, `addLectureMissedQuestion()`, and `findLectureMissedQuestion()` to align dedupe keys and preserve higher `streak` / latest `updatedAt`; `loadStorage()` deduplicates and logs collapsed count via `console.info`.
+  4. Quiz deletion handler in `renderSubject()` prunes `subject.lectureMissed[groupKey]` against remaining quizzes in that group without deleting items from `subject.wrongBank`.
+- **Environment:** Windows PowerShell / Node.js (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** `quizforge.js` passes syntax check and existing unit tests; no backward-compatibility break with `chrome.storage.local` or `quizforge-sync.json`.
+- **Actual:** `node --check quizforge.js` exited 0; `node --test tests/sync-merge.test.js tests/parser-dedupe.test.js` passed (2/2).
+- **Root Cause:** `mergeSubjectData()` overwrote `lectureMissed`, `retry` mode did not sync back to `lectureMissed`, dedupe keys differed between `wrongBank` and `lectureMissed`, and deleting a quiz left orphaned `lectureMissed` entries.
+- **Status:** `Success`
+- **Commit:** local commit pending
+- **What Must Change Before Retrying:** N/A
