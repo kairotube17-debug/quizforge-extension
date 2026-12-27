@@ -116,5 +116,18 @@
 - **Actual:** `node --check quizforge.js` exited 0; `node --test tests/*.test.js` passed (2/2).
 - **Root Cause:** `recordQuestionAnswer()` called `triggerAutoBackup()` on every answered question, and `triggerAutoBackup()` used a huge `data:` URI without handling `USER_CANCELED`.
 - **Status:** `Success`
-- **Commit:** local commit pending
+- **Commit:** `83ee73c`
+- **What Must Change Before Retrying:** N/A
+
+
+## Entry 10 — PWA Cache v4 & Publish Updates to GitHub
+- **Date:** 2026-12-27
+- **Goal:** Refresh mobile PWA offline cache to `quizforge-pwa-v4`, commit `sw.js` and `tests/parser-dedupe.test.js`, and push all updates to `origin/main`.
+- **Change:** Updated `sw.js` (`CACHE_NAME = "quizforge-pwa-v4"`, added `./index.html` alongside `./theme-init.js` in `APP_ASSETS`), committed `tests/parser-dedupe.test.js`, updated `FLOORPLAN.md` and `docs/HISTORY.md`.
+- **Environment:** Windows PowerShell / Node.js / Git (`origin main`).
+- **Expected:** Syntax check and tests pass, zero secrets in commits, clean push to `origin main`.
+- **Actual:** `node --check sw.js` and `node --test tests/*.test.js` passed (2/2).
+- **Root Cause:** Mobile PWA needed a bumped cache name (`v4`) and `./index.html` + `./theme-init.js` in `APP_ASSETS`.
+- **Status:** `Success`
+- **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
