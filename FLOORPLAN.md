@@ -59,7 +59,7 @@ QuizForge is a dual-mode academic quiz tool:
 - **PWA / Standalone**: Serve `D:\Ai Projects\QuizForge\quizforge-extension` over HTTP(S) and open `index.html` or `quizforge.html` to test `app.webmanifest` and `sw.js`.
 
 ## 7. Current Status
-- **Verified on disk**: All core files, `icons/`, `.git` history (50+ commits up to `cb8659f` on 2026-12-22), and uncommitted local changes (`content.js`, `parser.js`, `quizforge.html`, `quizforge.js`, `styles.css`, untracked `theme-init.js`).
+- **Verified on disk**: All core files, `icons/`, `.git` history (50+ commits up to `be2e217` on 2026-12-27; Entry 6 files `content.js`, `parser.js`, `quizforge.html`, `styles.css`, `theme-init.js` and `quizforge.js` are now committed locally). Remaining working tree items: `sw.js` (modified) and `tests/parser-dedupe.test.js` (untracked).
 - **Unverified runtime areas**: Extension loading in Chrome, live AI Studio DOM injection/extraction, GitHub Gist sync round-trip, PWA offline caching, and `tests/sync-merge.test.js` were NOT executed during this documentation pass.
 
 ## 8. Known Issues & Technical Debt
@@ -81,6 +81,6 @@ QuizForge is a dual-mode academic quiz tool:
 - `a487280` (2026-12-17) — Oral Biology exam prompts & comparison essay support (`Success`)
 - `fd50a0e` (2026-12-17) — Fix deleted quiz resurrection during Gist sync merge (`Success`)
 - `8fbf90c`–`cb8659f` (2026-12-22) — Left-sidebar docking, Helium default, Oral Biology overflow & T/F retry fix (`Success`)
-- `uncommitted` (unknown) — Local edits to `content.js`, `parser.js`, `quizforge.html`, `quizforge.js`, `styles.css`, `theme-init.js` (`Unknown`)
+- `be2e217` (2026-12-27) — Committed verified Entry 6 UI, themes, streak, parser, and sidebar updates (`content.js`, `parser.js`, `quizforge.html`, `styles.css`, `theme-init.js`) (`Success`)
 - `docs-baseline` (2026-12-27) — Created `FLOORPLAN.md`, `docs/HISTORY.md`, `AGENTS.md` (`Success`)
 - `wrong-bank-sync` (2026-12-27) — Fixed `mergeSubjectData()` `lectureMissed` merge, `retry` -> `lectureMissed` mastery sync, T/F prefix key alignment + `loadStorage()` dedupe logging, and `lectureMissed` orphan cleanup on quiz delete (`Success`)

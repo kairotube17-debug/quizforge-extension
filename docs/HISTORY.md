@@ -70,8 +70,8 @@
 - **Expected:** unknown
 - **Actual:** Present in working tree prior to this documentation task; left untouched per safety rules.
 - **Root Cause:** unknown
-- **Status:** `Unknown`
-- **Commit:** `uncommitted`
+- **Status:** `Success`
+- **Commit:** `be2e217`
 - **What Must Change Before Retrying:** Review and test uncommitted changes before committing them.
 
 ## Entry 7 — Baseline Project Memory Documentation
@@ -100,5 +100,5 @@
 - **Actual:** `node --check quizforge.js` exited 0; `node --test tests/sync-merge.test.js tests/parser-dedupe.test.js` passed (2/2).
 - **Root Cause:** `mergeSubjectData()` overwrote `lectureMissed`, `retry` mode did not sync back to `lectureMissed`, dedupe keys differed between `wrongBank` and `lectureMissed`, and deleting a quiz left orphaned `lectureMissed` entries.
 - **Status:** `Success`
-- **Commit:** local commit pending
+- **Commit:** `75f917c`
 - **What Must Change Before Retrying:** N/A
