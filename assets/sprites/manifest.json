@@ -26,8 +26,8 @@
       "src": "assets/sprites/mario/idle.png"
     },
     "jump": {
-      "w": 18,
-      "h": 32,
+      "w": 16,
+      "h": 30,
       "src": "assets/sprites/mario/jump.png"
     },
     "qblock-empty": {
@@ -102,18 +102,18 @@
   },
   "goku": {
     "charge": {
-      "w": 107,
-      "h": 107,
+      "w": 105,
+      "h": 106,
       "src": "assets/sprites/goku/charge.png"
     },
     "fire": {
-      "w": 107,
-      "h": 107,
+      "w": 105,
+      "h": 106,
       "src": "assets/sprites/goku/fire.png"
     },
     "idle": {
-      "w": 107,
-      "h": 107,
+      "w": 105,
+      "h": 106,
       "src": "assets/sprites/goku/idle.png"
     }
   }
