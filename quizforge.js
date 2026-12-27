@@ -1127,15 +1127,81 @@
     const streak = Number(question.streak);
     const dueAt = Number(question.dueAt);
     const createdAt = getSafeTimestamp(question.createdAt);
+    const lectureTitle = typeof question.lectureTitle === "string" && question.lectureTitle.trim()
+      ? cleanLectureTitle(question.lectureTitle)
+      : "";
     return {
       ...question,
       o: Array.isArray(question.o) ? question.o : [],
       t: getQuestionTopic(question.t),
+      ...(lectureTitle ? { lectureTitle } : {}),
       streak: Number.isFinite(streak) ? Math.max(0, Math.floor(streak)) : 0,
       dueAt: Number.isFinite(dueAt) ? dueAt : 0,
       createdAt,
       updatedAt: getSafeTimestamp(question.updatedAt, createdAt)
     };
+  }
+
+  function resolveQuestionLectureTitle(subject, question) {
+    if (typeof question?.lectureTitle === "string" && question.lectureTitle.trim()) {
+      return cleanLectureTitle(question.lectureTitle);
+    }
+    if (!subject || !question) return "";
+
+    const targetKey = getLectureMissedQuestionKey({
+      type: question.type,
+      q: question.q,
+      o: question.originalO ?? question.o
+    });
+    const targetNorm = normalizeQuestionText(stripTfPrefix(question.q));
+    const groups = getLectureGroups(Array.isArray(subject.quizzes) ? subject.quizzes : []);
+    const groupTitleByKey = new Map(groups.map((g) => [g.key, g.title]));
+
+    // 1. Check subject.lectureMissed first
+    if (subject.lectureMissed && typeof subject.lectureMissed === "object" && !Array.isArray(subject.lectureMissed)) {
+      const missedMatches = [];
+      for (const [lectureKey, items] of Object.entries(subject.lectureMissed)) {
+        if (!Array.isArray(items)) continue;
+        const found = items.some((entry) => {
+          const entryKey = getLectureMissedQuestionKey(entry);
+          return (targetKey && entryKey === targetKey) ||
+            (targetNorm && normalizeQuestionText(stripTfPrefix(entry?.q)) === targetNorm);
+        });
+        if (found) {
+          const mapped = groupTitleByKey.get(lectureKey) || cleanLectureTitle(lectureKey);
+          if (mapped && !missedMatches.includes(mapped)) missedMatches.push(mapped);
+        }
+      }
+      if (missedMatches.length === 1) return missedMatches[0];
+      if (missedMatches.length > 1) return `${missedMatches[0]} (+${missedMatches.length - 1})`;
+    }
+
+    // 2. Fallback: search group.quizzes (exact key first, then normalized text)
+    const exactMatches = [];
+    const textMatches = [];
+    for (const group of groups) {
+      let hasExact = false;
+      let hasText = false;
+      for (const quiz of group.quizzes || []) {
+        for (const qItem of quiz?.questions || []) {
+          if (targetKey && getLectureMissedQuestionKey(qItem) === targetKey) {
+            hasExact = true;
+            break;
+          }
+          if (targetNorm && normalizeQuestionText(stripTfPrefix(qItem?.q)) === targetNorm) {
+            hasText = true;
+          }
+        }
+        if (hasExact) break;
+      }
+      if (hasExact && !exactMatches.includes(group.title)) exactMatches.push(group.title);
+      else if (hasText && !textMatches.includes(group.title)) textMatches.push(group.title);
+    }
+
+    const matches = exactMatches.length > 0 ? exactMatches : textMatches;
+    if (matches.length === 1) return matches[0];
+    if (matches.length > 1) return `${matches[0]} (+${matches.length - 1})`;
+    return "";
   }
 
   function normalizeSubject(subject) {
@@ -2678,6 +2744,7 @@
           ...(typeof item.e === "string" ? { e: item.e } : {}),
           ...(typeof item.part === "string" ? { part: item.part } : {}),
           ...(typeof item.marks === "number" ? { marks: item.marks } : {}),
+          ...(typeof item.lectureTitle === "string" && item.lectureTitle.trim() ? { lectureTitle: cleanLectureTitle(item.lectureTitle) } : {}),
           t: getQuestionTopic(item.t),
           originalO: item.o,
           streak: item.streak || 0,
@@ -2864,6 +2931,39 @@
     const answered = current.selectedAnswer !== null;
     els.questionTypeBadge.textContent = getQuestionBadgeLabel(current);
     const questionMeta = els.questionCard.querySelector(".question-meta");
+    let lectureSourcePill = questionMeta.querySelector(".lecture-source-pill");
+    const resolvedLecture = session.mode === "retry"
+      ? resolveQuestionLectureTitle(getCurrentSubject(), current)
+      : "";
+    if (session.mode === "retry" && resolvedLecture) {
+      if (!lectureSourcePill) {
+        lectureSourcePill = document.createElement("span");
+        lectureSourcePill.className = "lecture-source-pill";
+        const iconSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        iconSvg.setAttribute("class", "lecture-source-pill-icon");
+        iconSvg.setAttribute("width", "11");
+        iconSvg.setAttribute("height", "11");
+        iconSvg.setAttribute("viewBox", "0 0 24 24");
+        iconSvg.setAttribute("fill", "none");
+        iconSvg.setAttribute("stroke", "currentColor");
+        iconSvg.setAttribute("stroke-width", "2");
+        iconSvg.setAttribute("aria-hidden", "true");
+        const path1 = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path1.setAttribute("d", "M4 19.5A2.5 2.5 0 0 1 6.5 17H20");
+        const path2 = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        path2.setAttribute("d", "M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z");
+        iconSvg.append(path1, path2);
+        const textSpan = document.createElement("span");
+        textSpan.className = "lecture-source-pill-text";
+        lectureSourcePill.append(iconSvg, textSpan);
+        els.questionTypeBadge.insertAdjacentElement("afterend", lectureSourcePill);
+      }
+      lectureSourcePill.setAttribute("title", resolvedLecture);
+      const pillTextEl = lectureSourcePill.querySelector(".lecture-source-pill-text");
+      if (pillTextEl) pillTextEl.textContent = resolvedLecture;
+    } else {
+      lectureSourcePill?.remove();
+    }
     let masteryIndicator = questionMeta.querySelector(".lecture-mastery-pill");
     if (session.mode === "lecture-missed" || session.mode === "retry") {
       if (!masteryIndicator) {
@@ -3067,12 +3167,16 @@
       }
       const index = subject.wrongBank.findIndex((item) => getWrongBankQuestionId(item) === questionId);
       const existing = index === -1 ? {} : normalizeWrongBankItem(subject.wrongBank[index]);
+      const savedLectureTitle = typeof session.lectureTitle === "string" && session.lectureTitle.trim()
+        ? cleanLectureTitle(session.lectureTitle)
+        : (typeof existing.lectureTitle === "string" && existing.lectureTitle.trim() ? cleanLectureTitle(existing.lectureTitle) : "");
       const repairedWrong = repairTrueFalseItem({
         ...existing,
         ...(typeof question.type === "string" ? { type: question.type } : {}),
         q: question.q,
         o: question.originalO,
         ...(typeof question.e === "string" ? { e: question.e } : {}),
+        ...(savedLectureTitle ? { lectureTitle: savedLectureTitle } : {}),
         t: question.t,
         streak: 0,
         dueAt: now,

@@ -382,3 +382,19 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 24 — Lecture Source Pill in Wrong-Answer Bank (`retry` mode) (`v16`)
+- **Date:** 2026-12-27
+- **Goal:** Display a sleek `[📖 Lecture X]` source pill inside `#question-card > .question-meta` immediately after `#question-type-badge` (`MCQ`) and before `.lecture-mastery-pill` (`Mastery: X/3`) in Wrong-Answer Bank (`retry`) mode, supporting both new and existing saved `wrongBank` items.
+- **Change:**
+  1. `quizforge.js`: Added pure helper `resolveQuestionLectureTitle(subject, question)` (checks explicit `lectureTitle`, then `subject.lectureMissed`, then `group.quizzes` via exact key and normalized text fallback; returns `""` if unmatched). Preserved `lectureTitle` in `normalizeWrongBankItem()`, `recordQuestionAnswer()`, and `startQuizSession()`. Rendered `.lecture-source-pill` (inline SVG book icon + `textContent` span + `title` attribute) inside `.question-meta` right after `#question-type-badge` only when `session.mode === "retry"`.
+  2. `styles.css`: Styled `.lecture-source-pill`, `.lecture-source-pill-icon`, and `.lecture-source-pill-text` using theme tokens (`--soft-btn-bg`, `--soft-btn-border`, `--text-secondary`) with ellipsis truncation (`max-width: 190px`).
+  3. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v16"`.
+- **Environment:** Windows PowerShell / Node.js / Playwright (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax checks, unit tests, and visual checks pass with 0 errors and 0 horizontal overflow.
+- **Actual:** `node --check quizforge.js sw.js` exited 0; `node --test tests/*.test.js` passed (11/11); `verify-quizforge.mjs` passed all Desktop, Mobile, and reduced-motion checks with 0 errors.
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A
