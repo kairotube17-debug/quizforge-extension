@@ -166,6 +166,7 @@
     if (typeof rawText !== "string" || !rawText.trim()) return { questions: null, reason: "empty text", skipped: 0 };
     const text = rawText.replace(/[\u200B-\u200D\uFEFF]/g, "").replace(/\u00A0/g, " ");
     const questions = [];
+    const seenQuestions = new Set();
     let skipped = 0;
     let lastReason = "";
 
@@ -186,6 +187,19 @@
         lastReason = item.reason || "unreadable item";
         continue;
       }
+      const normalizeText = (v) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+      const keyParts = [normalizeText(item.question.type), normalizeText(item.question.q)];
+      if (Array.isArray(item.question.o)) {
+        keyParts.push(item.question.o.map(normalizeText).sort().join("\x1f"));
+      }
+      if (Array.isArray(item.question.rows)) {
+        keyParts.push(item.question.rows.map((r) => `${normalizeText(r.criterion)}:${normalizeText(r.a)}:${normalizeText(r.b)}`).join("\x1f"));
+      }
+      if (item.question.code !== undefined) keyParts.push(`code:${normalizeText(item.question.code)}`);
+      if (item.question.image !== undefined) keyParts.push(`image:${normalizeText(item.question.image)}`);
+      const key = keyParts.join("\x1e");
+      if (seenQuestions.has(key)) continue;
+      seenQuestions.add(key);
       questions.push(item.question);
     }
 

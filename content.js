@@ -1082,12 +1082,12 @@ SELF-CHECK BEFORE OUTPUT
       .filter((el) => !el.closest("ms-thought-chunk"))
       .reverse();
     const fromCode = parseBest(codeBlocks.map(getCleanElementText));
+    if (fromCode.questions?.length) return fromCode;
     // innerText skips thoughts only when they are collapsed, so it is the last resort.
     const fromTurn = parseBest([getCleanElementText(turn)]);
-    const best = (fromTurn.questions?.length || 0) > (fromCode.questions?.length || 0) ? fromTurn : fromCode;
-    if (best.questions) return best;
+    if (fromTurn.questions?.length) return fromTurn;
     const fromInner = parseBest([turn.innerText || ""]);
-    return fromInner.questions ? fromInner : (fromTurn.skipped ? fromTurn : fromInner);
+    return fromInner.questions?.length ? fromInner : (fromTurn.skipped ? fromTurn : fromInner);
   }
 
   // AI Studio may unload off-screen turns, so bring the turn into view and retry once.

@@ -1,13 +1,13 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="midnight">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="theme-color" content="#1B1D22" />
   <title>QuizForge — Interactive Academic Quiz Studio</title>
+  <script src="theme-init.js"></script>
   <link rel="manifest" href="./app.webmanifest" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -28,8 +28,11 @@
     <div class="topbar-actions">
       <button type="button" id="dock-home-btn" class="icon-btn dock-home">Home</button>
       <button type="button" id="cloud-sync-status" class="cloud-sync-status" data-status="local-only" aria-label="Sync QuizForge data with GitHub Gist">Local Only</button>
-      <button type="button" id="settings-btn" class="icon-btn" title="Backup & Settings">
-        <span>Settings</span>
+      <button type="button" id="settings-btn" class="icon-btn settings-gear-btn" aria-label="Settings" title="Settings" aria-haspopup="dialog" aria-expanded="false">
+        <svg class="settings-gear-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
       </button>
     </div>
   </header>
@@ -126,6 +129,12 @@
     <section id="view-player" class="view hidden">
       <div class="player-top-bar">
         <button type="button" id="exit-quiz-btn" class="btn btn-ghost">← Exit Quiz</button>
+        <div class="sk-chip" id="sk-chip" role="status" aria-live="polite">
+          <svg viewBox="0 0 20 24" aria-hidden="true"><path d="M11 0c1 5 8 8 8 15a9 9 0 0 1-18 0c0-4 2-6 4-8 0 3 1 4 2 4C6 6 8 3 11 0z"/></svg>
+          <b id="sk-count">0</b>
+          <span class="sk-track"><i id="sk-bar"></i></span>
+          <small id="sk-next">next: 5</small>
+        </div>
         <div class="player-title-wrap">
           <span id="player-mode-pill" class="mode-pill hidden">Retry Mode</span>
           <h2 id="player-quiz-title" class="player-quiz-title">Quiz</h2>
@@ -281,63 +290,173 @@
 
   <!-- MODAL: SETTINGS & BACKUP -->
   <div id="modal-settings" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-settings-title">
-    <div class="modal glass-card">
-      <div class="modal-header">
-        <h2 id="modal-settings-title">Settings &amp; Backup</h2>
-        <button type="button" class="modal-close" data-close-modal="modal-settings" aria-label="Close">×</button>
-      </div>
-      <div class="modal-body">
-        <div class="settings-block cloud-sync-settings">
-          <h3>Cloud Sync (GitHub Gist)</h3>
-          <label class="field-label" for="gist-id-input">Gist ID</label>
-          <input id="gist-id-input" class="text-input" type="text" autocomplete="off" placeholder="Paste your private Gist ID" />
-          <label class="field-label" for="github-token-input">GitHub Token</label>
-          <input id="github-token-input" class="text-input" type="password" autocomplete="new-password" placeholder="ghp_…" />
-          <p class="muted-text">Personal Access Token with <code>gist</code> scope only.</p>
-          <button type="button" id="save-cloud-sync-btn" class="btn btn-primary">Save &amp; Sync Now</button>
-        </div>
-
-        <hr class="divider" />
-
-        <div class="settings-block">
-          <h3>Export Data</h3>
-          <p class="muted-text">Download all subjects, saved quizzes, and wrong-answer banks as a JSON backup file.</p>
-          <button type="button" id="export-backup-btn" class="btn btn-primary">Export Backup JSON</button>
-        </div>
-
-        <hr class="divider" />
-
-        <div id="auto-backup-setting" class="settings-block">
-          <h3>Auto-Backup to Downloads</h3>
-          <p class="muted-text">Automatically save backups to Downloads/QuizForge/quizforge-autobackup.json.</p>
-          <label class="auto-backup-toggle" for="auto-backup-toggle">
-            <input id="auto-backup-toggle" type="checkbox" role="switch" checked />
-            <span class="auto-backup-switch" aria-hidden="true"></span>
-            <span>Enable automatic backups</span>
-          </label>
-        </div>
-
-        <hr class="divider" />
-
-        <div class="settings-block">
-          <h3>Import Data</h3>
-          <p class="muted-text">Restore from a QuizForge backup JSON file.</p>
-          <div class="import-mode-row">
-            <label class="radio-pill">
-              <input type="radio" name="import-mode" value="merge" checked />
-              <span>Merge with existing</span>
-            </label>
-            <label class="radio-pill">
-              <input type="radio" name="import-mode" value="replace" />
-              <span>Replace all data</span>
-            </label>
+    <div class="modal modal-settings">
+      <div class="settings-shell">
+        <aside class="settings-sidebar">
+          <div class="settings-sidebar-header">
+            <h2 id="modal-settings-title" class="settings-sidebar-title">Settings</h2>
+            <button type="button" class="modal-close settings-close-mobile" data-close-modal="modal-settings" aria-label="Close">×</button>
           </div>
-          <input id="import-file-input" type="file" accept=".json,application/json" class="file-input" />
-          <div id="import-status" class="form-status hidden"></div>
+          <nav class="settings-tabs" role="tablist" aria-label="Settings sections">
+            <button type="button" id="tab-appearance" class="settings-tab is-active" role="tab" aria-selected="true" aria-controls="panel-appearance" data-settings-tab="appearance">
+              <svg class="settings-tab-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4"></circle>
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+              </svg>
+              <span>Appearance</span>
+            </button>
+            <button type="button" id="tab-streaks" class="settings-tab" role="tab" aria-selected="false" aria-controls="panel-streaks" tabindex="-1" data-settings-tab="streaks">
+              <svg class="settings-tab-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 2c.5 4.5 5.5 7 5.5 12.5a5.5 5.5 0 0 1-11 0c0-2.7 1.3-4.3 2.5-5.5.2 1.6 1 2.4 1.8 2.4C9.5 7.5 10.6 4.8 12 2z"></path>
+              </svg>
+              <span>Streaks</span>
+            </button>
+            <button type="button" id="tab-data" class="settings-tab" role="tab" aria-selected="false" aria-controls="panel-data" tabindex="-1" data-settings-tab="data">
+              <svg class="settings-tab-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <ellipse cx="12" cy="5" rx="8" ry="3"></ellipse>
+                <path d="M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5"></path>
+                <path d="M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3"></path>
+              </svg>
+              <span>Sync &amp; Data</span>
+            </button>
+          </nav>
+        </aside>
+
+        <div class="settings-content">
+          <div class="settings-content-header">
+            <h3 id="settings-section-title" class="settings-section-title">Appearance</h3>
+            <button type="button" class="modal-close settings-close-desktop" data-close-modal="modal-settings" aria-label="Close">×</button>
+          </div>
+
+          <div class="settings-content-body">
+            <section id="panel-appearance" class="settings-tabpanel" role="tabpanel" aria-labelledby="tab-appearance" data-settings-panel="appearance">
+              <div class="settings-group-label">Theme</div>
+              <div id="theme-picker-grid" class="theme-picker-grid" role="radiogroup" aria-label="Choose color theme"></div>
+            </section>
+
+            <section id="panel-streaks" class="settings-tabpanel hidden" role="tabpanel" aria-labelledby="tab-streaks" data-settings-panel="streaks">
+              <div class="settings-rows">
+                <label class="auto-backup-toggle settings-row" for="streak-enabled-toggle">
+                  <span class="settings-row-copy">
+                    <span class="settings-row-title">Celebrations</span>
+                    <span class="settings-row-desc">Play milestone rewards at 5, 10, 20, and 30 in a row.</span>
+                  </span>
+                  <input id="streak-enabled-toggle" type="checkbox" role="switch" checked />
+                  <span class="auto-backup-switch" aria-hidden="true"></span>
+                </label>
+
+                <label class="auto-backup-toggle settings-row" for="streak-chip-toggle">
+                  <span class="settings-row-copy">
+                    <span class="settings-row-title">Counter chip</span>
+                    <span class="settings-row-desc">Show the streak pill in the quiz header.</span>
+                  </span>
+                  <input id="streak-chip-toggle" type="checkbox" role="switch" checked />
+                  <span class="auto-backup-switch" aria-hidden="true"></span>
+                </label>
+
+                <label class="auto-backup-toggle settings-row" for="streak-sound-toggle" data-streak-dependent>
+                  <span class="settings-row-copy">
+                    <span class="settings-row-title">Sound effects</span>
+                    <span class="settings-row-desc">Synthesized chimes and milestone fanfares.</span>
+                  </span>
+                  <input id="streak-sound-toggle" type="checkbox" role="switch" checked />
+                  <span class="auto-backup-switch" aria-hidden="true"></span>
+                </label>
+
+                <label class="auto-backup-toggle settings-row" for="streak-fullscreen-toggle" data-streak-dependent>
+                  <span class="settings-row-copy">
+                    <span class="settings-row-title">Full-screen takeovers</span>
+                    <span class="settings-row-desc">Use full-screen stages for 20 and 30 streaks.</span>
+                  </span>
+                  <input id="streak-fullscreen-toggle" type="checkbox" role="switch" checked />
+                  <span class="auto-backup-switch" aria-hidden="true"></span>
+                </label>
+
+                <label class="auto-backup-toggle settings-row" for="streak-reduced-motion-toggle" data-streak-dependent>
+                  <span class="settings-row-copy">
+                    <span class="settings-row-title">Reduced motion</span>
+                    <span class="settings-row-desc">Simple fades with no confetti or shake.</span>
+                  </span>
+                  <input id="streak-reduced-motion-toggle" type="checkbox" role="switch" />
+                  <span class="auto-backup-switch" aria-hidden="true"></span>
+                </label>
+              </div>
+
+              <div class="settings-row settings-row-static">
+                <span class="settings-row-copy">
+                  <span class="settings-row-title">Test milestone</span>
+                  <span class="settings-row-desc">Closes settings to preview the animation.</span>
+                </span>
+                <div class="settings-segmented" role="group" aria-label="Preview streak milestone animations">
+                  <button type="button" class="settings-seg-btn" data-preview-tier="5">5</button>
+                  <button type="button" class="settings-seg-btn" data-preview-tier="10">10</button>
+                  <button type="button" class="settings-seg-btn" data-preview-tier="20">20</button>
+                  <button type="button" class="settings-seg-btn" data-preview-tier="30">30</button>
+                </div>
+              </div>
+            </section>
+
+            <section id="panel-data" class="settings-tabpanel hidden" role="tabpanel" aria-labelledby="tab-data" data-settings-panel="data">
+              <div class="settings-section cloud-sync-settings">
+                <div class="settings-group-label">Cloud Sync</div>
+                <div class="settings-field">
+                  <label class="field-label" for="gist-id-input">Gist ID</label>
+                  <input id="gist-id-input" class="text-input settings-input" type="text" autocomplete="off" placeholder="Private GitHub Gist ID" />
+                </div>
+                <div class="settings-field">
+                  <label class="field-label" for="github-token-input">GitHub Token</label>
+                  <input id="github-token-input" class="text-input settings-input" type="password" autocomplete="new-password" placeholder="ghp_…" />
+                </div>
+                <div class="settings-inline-actions">
+                  <span class="settings-hint">Requires <code>gist</code> scope only.</span>
+                  <button type="button" id="save-cloud-sync-btn" class="btn btn-primary settings-btn">Save &amp; Sync</button>
+                </div>
+              </div>
+
+              <div id="auto-backup-setting" class="settings-section settings-hairline-top">
+                <div class="settings-group-label">Auto-Backup</div>
+                <label class="auto-backup-toggle settings-row settings-row-compact" for="auto-backup-toggle">
+                  <span class="settings-row-copy">
+                    <span class="settings-row-title">Save to Downloads</span>
+                    <span class="settings-row-desc">QuizForge/quizforge-autobackup.json</span>
+                  </span>
+                  <input id="auto-backup-toggle" type="checkbox" role="switch" checked />
+                  <span class="auto-backup-switch" aria-hidden="true"></span>
+                </label>
+              </div>
+
+              <div class="settings-section settings-hairline-top">
+                <div class="settings-group-label">Export</div>
+                <div class="settings-inline-actions">
+                  <span class="settings-hint">Download all subjects, quizzes, and wrong banks as JSON.</span>
+                  <button type="button" id="export-backup-btn" class="btn btn-ghost settings-btn">Export JSON</button>
+                </div>
+              </div>
+
+              <div class="settings-section settings-hairline-top">
+                <div class="settings-group-label">Import</div>
+                <div class="import-mode-row">
+                  <label class="radio-pill">
+                    <input type="radio" name="import-mode" value="merge" checked />
+                    <span>Merge with existing</span>
+                  </label>
+                  <label class="radio-pill">
+                    <input type="radio" name="import-mode" value="replace" />
+                    <span>Replace all data</span>
+                  </label>
+                </div>
+                <input id="import-file-input" type="file" accept=".json,application/json" class="file-input" />
+                <div id="import-status" class="form-status hidden"></div>
+              </div>
+            </section>
+          </div>
         </div>
       </div>
     </div>
   </div>
+
+  <div id="sk-layer" aria-live="assertive"></div>
+  <canvas id="sk-fx" aria-hidden="true"></canvas>
 
   <script src="parser.js"></script>
   <script src="sync-merge.js"></script>
