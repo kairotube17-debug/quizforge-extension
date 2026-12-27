@@ -19,19 +19,24 @@ test("getMilestoneTier escalates at 5, 10, 15, and 20+", () => {
   assert.equal(lib.getMilestoneTier(35), 4);
 });
 
-test("normalizeStreakStyle preserves valid IDs and falls back to DEFAULT_STYLE", () => {
-  assert.equal(lib.ANIMATION_IDS.length, 11);
+test("normalizeStreakStyle preserves 8 valid IDs, migrates legacy IDs, and falls back to DEFAULT_STYLE", () => {
+  assert.equal(lib.ANIMATION_IDS.length, 8);
+  assert.equal(lib.DEFAULT_STYLE, "plumber-run");
   for (const id of [...lib.ANIMATION_IDS, "random", "off"]) {
     assert.equal(lib.normalizeStreakStyle(id), id);
   }
+  assert.equal(lib.normalizeStreakStyle("coin-block"), "plumber-run");
+  assert.equal(lib.normalizeStreakStyle("pixel-fireball"), "ki-beam");
+  assert.equal(lib.normalizeStreakStyle("flame-burst"), "storm-hammer");
+  assert.equal(lib.normalizeStreakStyle("focus-glow"), "minimal-focus");
   assert.equal(lib.normalizeStreakStyle(undefined), lib.DEFAULT_STYLE);
   assert.equal(lib.normalizeStreakStyle(null), lib.DEFAULT_STYLE);
   assert.equal(lib.normalizeStreakStyle("bogus"), lib.DEFAULT_STYLE);
 });
 
 test("pickAnimationStyle handles off, concrete IDs, and non-repeating random", () => {
-  assert.equal(lib.pickAnimationStyle("off", "coin-block"), null);
-  assert.equal(lib.pickAnimationStyle("star-power", "star-power"), "star-power");
+  assert.equal(lib.pickAnimationStyle("off", "plumber-run"), null);
+  assert.equal(lib.pickAnimationStyle("gamma-smash", "gamma-smash"), "gamma-smash");
 
   let last = null;
   const seen = new Set();

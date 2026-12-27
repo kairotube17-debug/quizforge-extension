@@ -177,7 +177,7 @@
       canvas.width = window.innerWidth * d;
       canvas.height = window.innerHeight * d;
       ctx.setTransform(d, 0, 0, d, 0, 0);
-      ctx.imageSmoothingEnabled = false;
+      ctx.imageSmoothingEnabled = true;
     }
     window.addEventListener("resize", size);
     size();
@@ -4065,7 +4065,10 @@ ${JSON.stringify(selected, null, 2)}`;
           return;
         }
         Streak.unlock();
-        Streak.schedulePreview(5, { style: currentStyle }, 40);
+        if (views.player && !views.player.classList.contains("hidden")) {
+          closeSettings();
+        }
+        Streak.schedulePreview(5, { style: currentStyle }, 20);
       });
     }
 

@@ -310,3 +310,22 @@
 - **Status:** `Success`
 - **Commit:** `HEAD` (local commit only; no `git push` per user override)
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 20 — Overhaul Streak Animations to 8 HD 2D Cel-Shaded UI-Interactive Scenes (`v12`)
+- **Date:** 2026-12-27
+- **Goal:** Replace the rejected `16x16` pixel overlays (`cd9a102`) with 8 distinct, high-detail HD 2D cel-shaded Canvas character & action scenes that physically interact with `#question-card`, `.question-navigator`, `.question-map button`, and `#explanation-panel`.
+- **Change:**
+  1. `streak-animations.js`: Rewrote with high-DPI anti-aliased Canvas (`imageSmoothingEnabled = true`), articulated cel-shaded procedural characters, comic typography, ghosted reference card fallback when `#question-card` is hidden, and interruptible WAAPI (`fill: "none"`) card reactions canceled in `teardown()`. Scenes: `plumber-run`, `gamma-smash`, `supersonic-flyby`, `ki-beam`, `storm-hammer`, `web-swing`, `ronin-slash`, `minimal-focus` (+ `random`, `off`). Added `LEGACY_MAP` migration in `normalizeStreakStyle()`.
+  2. `streak-animations.css`: Cleaned up obsolete pixel rules; kept non-blocking GPU-only overlay/badge/focus-glow and `prefers-reduced-motion` support.
+  3. `quizforge.html`: Replaced `#streak-style-select` options with the 8 new scenes grouped under `Interactive Heroes & Action`, `Clean Focus`, and `Options`.
+  4. `quizforge.js`: Switched `Streak.size()` to `ctx.imageSmoothingEnabled = true` and made `#streak-preview-btn` close `#modal-settings` when `#view-player` is visible so the animation runs unobstructed on the real `#question-card`.
+  5. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v12"`.
+  6. `tests/streak-animations.test.js`: Updated for the 8 new IDs, `DEFAULT_STYLE = "plumber-run"`, and legacy ID migration.
+- **Environment:** Windows PowerShell / Node.js / Playwright (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax checks, unit tests, and Desktop/Mobile/reduced-motion visual checks pass with 0 errors and 0 overflow.
+- **Actual:** `node --check streak-animations.js quizforge.js sw.js` exited 0; `node --test tests/*.test.js` passed (11/11); `verify-quizforge.mjs` passed all checks with 0 errors.
+- **Root Cause:** Previous `16x16` pixel sprites were too blocky/disconnected from the Quiz Player UI.
+- **Status:** `Success`
+- **Commit:** `HEAD` (local commit only; no `git push` per user override)
+- **What Must Change Before Retrying:** N/A
