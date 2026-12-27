@@ -255,3 +255,22 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 17 — Custom Accessible Dropdowns & Concentric Border Radii (`v10`)
+- **Date:** 2026-12-27
+- **Goal:** Replace ugly native OS `<select>` popups with theme-aware accessible custom listbox dropdowns, apply the Concentric Border Radius rule (+ large-padding exception) across `styles.css` and `content.css`, and document/verify it in `WebDesignTools`.
+- **Change:**
+  1. `quizforge.js`: Added `initCustomSelect(selectEl)` / `syncCustomSelect(selectEl)` (visually hidden native `<select>`, theme-aware floating `role="listbox"` menu appended to `document.body`, keyboard navigation `ArrowUp`/`ArrowDown`/`Enter`/`Space`/`Escape`, click-outside close, viewport flip/clamp, scroll reposition). Applied to `#quiz-sort-select` and `#pending-subject-select` (synced inside `openPendingQuizModal()`).
+  2. `styles.css`: Styled `.qf-select-*` with concentric corners (`12px` outer menu, `1px` border, `4px` padding -> `7px` inner option) and `.pending-subject-field` (`12px` -> `6px` trigger). Audited and updated nested radii on `.quiz-sub-row` (`9px`), `.lecture-missed-actions` (`9px`), `.quiz-number-badge` (`6px`), `.quiz-sub-row .btn-sm` (`6px`), `.quiz-row .btn-sm` (`8px`), `.topic-accuracy-row .btn` (`6px`), `.option-btn` (`11px`), `.option-key` (`6px`), `.missed-item` (`14px`), `.theme-option` (`10px`), `.settings-segmented` (`8px`), and `.settings-input` (`8px`).
+  3. `content.css`: Added `color-scheme: dark` on `#quizforge-toolbar select` and refined toolbar input/select/button radii (`7px`/`8px`).
+  4. `WEB_DESIGN_CHECKLIST.md` (both `D:\Ai Projects\Tools\WebDesignTools` and `C:\Users\MN\.gemini\config\plugins\web-design-tools`): Documented rules #9 (Concentric Border Radius + Exception) and #10 (Theme-Matched Dropdowns).
+  5. `D:\Ai Projects\Tools\WebDesignTools\verify-quizforge.mjs`: Added Desktop & Mobile open-dropdown screenshots (`desktop-sort-open.png`, `mobile-sort-open.png`), viewport overflow check, concentric radius assertions, and click-to-sort verification.
+  6. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v10"`.
+- **Environment:** Windows PowerShell / Node.js / Playwright (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax checks, unit tests, and Desktop/Mobile visual checks pass with 0 console/page errors and 0 horizontal overflow.
+- **Actual:** `node --check quizforge.js sw.js content.js` exited 0; `node --test tests/*.test.js` passed (6/6); `verify-quizforge.mjs` passed all Desktop, Mobile, open-dropdown, concentric-radius, and reduced-motion checks with 0 errors. Screenshots verified visually.
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A

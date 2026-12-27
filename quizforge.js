@@ -919,6 +919,7 @@
     const sortMode = getSavedQuizSort();
     if (els.quizSortSelect && els.quizSortSelect.value !== sortMode) {
       els.quizSortSelect.value = sortMode;
+      syncCustomSelect(els.quizSortSelect);
     }
 
     for (const group of sortLectureGroups(getLectureGroups(quizzes), sortMode)) {
@@ -2449,6 +2450,7 @@
     const sortMode = getSavedQuizSort();
     if (els.quizSortSelect && els.quizSortSelect.value !== sortMode) {
       els.quizSortSelect.value = sortMode;
+      syncCustomSelect(els.quizSortSelect);
     }
 
     for (const group of sortLectureGroups(getLectureGroups(quizzes), sortMode)) {
@@ -3474,6 +3476,243 @@
     }
   }
 
+  // Custom Accessible Dropdown (replaces ugly native OS <select> popups)
+  const customSelectRegistry = new WeakMap();
+  let activeCustomSelectClose = null;
+
+  function syncCustomSelect(selectEl) {
+    if (!selectEl) return;
+    const entry = customSelectRegistry.get(selectEl);
+    if (!entry) return;
+    const selectedOpt = selectEl.options[selectEl.selectedIndex] || selectEl.options[0];
+    entry.label.textContent = selectedOpt ? selectedOpt.textContent : "";
+    entry.renderOptions();
+  }
+
+  function initCustomSelect(selectEl) {
+    if (!selectEl || customSelectRegistry.has(selectEl)) return;
+
+    const wrap = document.createElement("div");
+    wrap.className = "qf-select-wrap";
+    if (selectEl.classList.contains("subject-select-pill")) {
+      wrap.classList.add("qf-select-wrap-pill");
+    }
+    if (selectEl.parentNode) {
+      selectEl.parentNode.insertBefore(wrap, selectEl);
+      wrap.appendChild(selectEl);
+    }
+    selectEl.classList.add("qf-sr-select");
+    selectEl.setAttribute("tabindex", "-1");
+
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "qf-select-trigger";
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+    const ariaLabel = selectEl.getAttribute("aria-label");
+    if (ariaLabel) trigger.setAttribute("aria-label", ariaLabel);
+
+    const label = document.createElement("span");
+    label.className = "qf-select-label";
+
+    const chevron = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    chevron.setAttribute("class", "qf-select-chevron");
+    chevron.setAttribute("width", "14");
+    chevron.setAttribute("height", "14");
+    chevron.setAttribute("viewBox", "0 0 24 24");
+    chevron.setAttribute("fill", "none");
+    chevron.setAttribute("stroke", "currentColor");
+    chevron.setAttribute("stroke-width", "2");
+    chevron.setAttribute("stroke-linecap", "round");
+    chevron.setAttribute("stroke-linejoin", "round");
+    chevron.setAttribute("aria-hidden", "true");
+    const chevPath = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    chevPath.setAttribute("points", "6 9 12 15 18 9");
+    chevron.appendChild(chevPath);
+
+    trigger.appendChild(label);
+    trigger.appendChild(chevron);
+    wrap.appendChild(trigger);
+
+    const menu = document.createElement("div");
+    menu.className = "qf-select-menu hidden";
+    menu.setAttribute("role", "listbox");
+    if (selectEl.id) menu.id = `${selectEl.id}-menu`;
+    document.body.appendChild(menu);
+
+    let isOpen = false;
+    let activeIndex = -1;
+    let optionButtons = [];
+
+    const checkSvgMarkup =
+      '<svg class="qf-select-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+
+    function setActive(index) {
+      if (!optionButtons.length) return;
+      activeIndex = ((index % optionButtons.length) + optionButtons.length) % optionButtons.length;
+      optionButtons.forEach((btn, i) => {
+        btn.classList.toggle("is-active", i === activeIndex);
+      });
+      optionButtons[activeIndex].scrollIntoView({ block: "nearest" });
+    }
+
+    function renderOptions() {
+      menu.innerHTML = "";
+      optionButtons = [];
+      const currentValue = selectEl.value;
+      Array.from(selectEl.options).forEach((opt, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "qf-select-option";
+        btn.setAttribute("role", "option");
+        btn.dataset.value = opt.value;
+        const selected = opt.value === currentValue;
+        btn.setAttribute("aria-selected", selected ? "true" : "false");
+        if (selected) btn.classList.add("is-selected");
+
+        const textSpan = document.createElement("span");
+        textSpan.className = "qf-select-option-label";
+        textSpan.textContent = opt.textContent;
+        btn.appendChild(textSpan);
+
+        if (selected) {
+          btn.insertAdjacentHTML("beforeend", checkSvgMarkup);
+        }
+
+        btn.addEventListener("pointerenter", () => setActive(idx));
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          selectEl.value = opt.value;
+          selectEl.dispatchEvent(new Event("change", { bubbles: true }));
+          syncCustomSelect(selectEl);
+          closeMenu(true);
+        });
+
+        menu.appendChild(btn);
+        optionButtons.push(btn);
+      });
+    }
+
+    function positionMenu() {
+      const rect = trigger.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const margin = 8;
+      const gap = 6;
+
+      menu.style.minWidth = `${Math.max(rect.width, 168)}px`;
+      menu.style.maxWidth = `${vw - margin * 2}px`;
+      menu.style.maxHeight = `${Math.min(280, vh - margin * 2)}px`;
+
+      const menuRect = menu.getBoundingClientRect();
+      const menuW = Math.min(menuRect.width, vw - margin * 2);
+      const menuH = Math.min(menuRect.height, vh - margin * 2);
+
+      let left = rect.right - menuW;
+      if (left < margin) left = rect.left;
+      if (left + menuW > vw - margin) left = vw - margin - menuW;
+      if (left < margin) left = margin;
+
+      const spaceBelow = vh - rect.bottom - margin - gap;
+      const spaceAbove = rect.top - margin - gap;
+      let top;
+      let openUp = false;
+      if (spaceBelow >= menuH || spaceBelow >= spaceAbove) {
+        top = rect.bottom + gap;
+      } else {
+        openUp = true;
+        top = Math.max(margin, rect.top - gap - menuH);
+      }
+
+      menu.classList.toggle("is-above", openUp);
+      menu.style.left = `${Math.round(left)}px`;
+      menu.style.top = `${Math.round(top)}px`;
+    }
+
+    function closeMenu(restoreFocus = false) {
+      if (!isOpen) return;
+      isOpen = false;
+      wrap.classList.remove("is-open");
+      trigger.setAttribute("aria-expanded", "false");
+      menu.classList.add("hidden");
+      menu.classList.remove("is-open");
+      if (activeCustomSelectClose === closeMenu) activeCustomSelectClose = null;
+      document.removeEventListener("pointerdown", onDocPointerDown, true);
+      window.removeEventListener("resize", onWindowChange);
+      window.removeEventListener("scroll", onWindowChange, true);
+      if (restoreFocus) trigger.focus();
+    }
+
+    function onDocPointerDown(e) {
+      if (!wrap.contains(e.target) && !menu.contains(e.target)) {
+        closeMenu(false);
+      }
+    }
+
+    function onWindowChange(e) {
+      if (e && e.type === "scroll") {
+        if (menu.contains(e.target)) return;
+        positionMenu();
+        return;
+      }
+      closeMenu(false);
+    }
+
+    function openMenu() {
+      if (activeCustomSelectClose && activeCustomSelectClose !== closeMenu) {
+        activeCustomSelectClose(false);
+      }
+      renderOptions();
+      isOpen = true;
+      wrap.classList.add("is-open");
+      trigger.setAttribute("aria-expanded", "true");
+      menu.classList.remove("hidden");
+      positionMenu();
+      requestAnimationFrame(() => {
+        if (isOpen) menu.classList.add("is-open");
+      });
+
+      const selectedIdx = Math.max(0, selectEl.selectedIndex);
+      setActive(selectedIdx);
+
+      activeCustomSelectClose = closeMenu;
+      document.addEventListener("pointerdown", onDocPointerDown, true);
+      window.addEventListener("resize", onWindowChange);
+      window.addEventListener("scroll", onWindowChange, true);
+    }
+
+    trigger.addEventListener("click", (e) => {
+      e.preventDefault();
+      if (isOpen) closeMenu(false);
+      else openMenu();
+    });
+
+    trigger.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (!isOpen) {
+          openMenu();
+        } else {
+          setActive(activeIndex + (e.key === "ArrowDown" ? 1 : -1));
+        }
+      } else if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        if (!isOpen) {
+          openMenu();
+        } else if (optionButtons[activeIndex]) {
+          optionButtons[activeIndex].click();
+        }
+      } else if (e.key === "Escape" && isOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        closeMenu(true);
+      }
+    });
+
+    customSelectRegistry.set(selectEl, { wrap, trigger, label, menu, renderOptions, closeMenu });
+    syncCustomSelect(selectEl);
+  }
+
   function openPendingQuizModal() {
     if (!state.pendingQuiz || !Array.isArray(state.pendingQuiz.questions)) return;
 
@@ -3507,6 +3746,7 @@
       els.pendingNewSubjectWrap.classList.add("hidden");
     }
 
+    syncCustomSelect(els.pendingSubjectSelect);
     openModal(els.modalPendingQuiz);
     requestAnimationFrame(() => els.pendingLectureNumber.focus());
   }
@@ -3598,8 +3838,10 @@ ${JSON.stringify(selected, null, 2)}`;
     }
     if (els.quizSortSelect) {
       els.quizSortSelect.value = getSavedQuizSort();
+      initCustomSelect(els.quizSortSelect);
       els.quizSortSelect.addEventListener("change", () => {
         setSavedQuizSort(els.quizSortSelect.value);
+        syncCustomSelect(els.quizSortSelect);
         renderSubject();
       });
     }
@@ -3768,7 +4010,9 @@ ${JSON.stringify(selected, null, 2)}`;
     });
 
     // Pending Quiz Intake
+    initCustomSelect(els.pendingSubjectSelect);
     els.pendingSubjectSelect.addEventListener("change", () => {
+      syncCustomSelect(els.pendingSubjectSelect);
       const isNew = els.pendingSubjectSelect.value === "__new__";
       els.pendingNewSubjectWrap.classList.toggle("hidden", !isNew);
       if (isNew) els.pendingNewSubjectInput.focus();

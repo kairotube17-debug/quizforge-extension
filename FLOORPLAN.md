@@ -23,7 +23,7 @@ QuizForge is a dual-mode academic quiz tool:
 | `sync-merge.js` | `QuizForgeSyncMerge` (`mergeTimedItems`, `mergeQuizItems`, `filterTombstonedData`, `mergeTimestampMaps`, `pruneAcknowledgedTombstones`, `TOMBSTONE_RETENTION_MS` = 30 days). |
 | `app.webmanifest` | PWA manifest (`start_url: ./quizforge.html`, `display: standalone`, `portrait`, icons `192`/`512`). |
 | `index.html` | Redirect shim to `./quizforge.html`. |
-| `sw.js` | Service Worker (`quizforge-pwa-v9`) caching `APP_ASSETS` (including `./index.html` and `./theme-init.js`) with network-first fetch fallback. |
+| `sw.js` | Service Worker (`quizforge-pwa-v10`) caching `APP_ASSETS` (including `./index.html` and `./theme-init.js`) with network-first fetch fallback. |
 | `icons/` | `icon16.png`, `icon48.png`, `icon128.png` (extension), `icon-192.png`, `icon-512.png` (PWA). |
 | `tests/sync-merge.test.js` | Unit tests for `sync-merge.js` (not executed in this docs pass). |
 | `README.md` | Existing project readme (stale relative to recent changes). |
@@ -87,3 +87,4 @@ QuizForge is a dual-mode academic quiz tool:
 - `ui-polish-v6` (2026-12-27) — Compact mobile header (no logo), Saved Quizzes sort control (`Lecture #`, `Date Newest/Oldest`), collapsible `Topic Accuracy` accordion, `quizforge-pwa-v6`, and `D:\Ai Projects\Tools\WebDesignTools` visual test harness (`Success`)
 - `mobile-bottom-bar-v7` (2026-12-27) — Moved mobile `.topbar` to fixed bottom navigation bar (no name/logo, hidden in `#view-player`), hardened auto-sync (`saveState()`, `persistAnswerState()`, `finishQuizSession()`, `visibilitychange` flush), updated `AGENTS.md` auto-push workflow (<25 lines), added `WebDesignTools` Antigravity plugin metadata, and bumped `sw.js` to `quizforge-pwa-v7` (`Success`)
 - `generic-prompt-tf-default` (2026-12-27) — Updated generic `buildQuizPrompt()` with Doctor-emphasis filter and strict extras exclusion, defaulted `#qf-include-tf` to `true` and persisted `includeTrueFalse` in `chrome.storage.local`; Oral Biology prompts and `NEW_VARIANT_PROMPT` untouched (`Success`)
+- `custom-dropdown-concentric-v10` (2026-12-27) — Replaced native `<select>` popups (`#quiz-sort-select`, `#pending-subject-select`) with accessible theme-aware custom listbox dropdowns (`initCustomSelect` / `syncCustomSelect`), added `color-scheme: dark` to AI Studio toolbar selects, applied concentric border radii across `styles.css` & `content.css`, updated `WEB_DESIGN_CHECKLIST.md` and `verify-quizforge.mjs`, and bumped `sw.js` to `quizforge-pwa-v10` (`Success`)
