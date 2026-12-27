@@ -1752,12 +1752,14 @@
   }
 
   function saveState() {
-    return storageSet({
+    const promise = storageSet({
       [STORAGE_KEYS.SUBJECTS]: state.subjects,
       [STORAGE_KEYS.DELETED_QUIZ_IDS]: state.deletedQuizIds,
       [STORAGE_KEYS.DELETED_SUBJECT_IDS]: state.deletedSubjectIds,
       [STORAGE_KEYS.SYNC_DEVICE_ACKS]: state.syncDeviceAcks
     });
+    scheduleAutoPush();
+    return promise;
   }
 
   function saveSubjects() {
@@ -1803,6 +1805,7 @@
     });
     sessionSavePromise = answerSavePromise;
     answerSavePromise.catch((error) => console.error("Unable to save answer progress:", error));
+    scheduleAutoPush();
     return answerSavePromise;
   }
 
@@ -3132,6 +3135,7 @@
       showToast(`Quiz finished, but its saved session could not be cleared: ${error.message}`);
     }
     if (session.mode !== "lecture-missed") triggerAutoBackup();
+    syncAfterDeletion();
 
     renderResults({
       session,
@@ -3562,6 +3566,12 @@ ${JSON.stringify(selected, null, 2)}`;
     els.cloudSyncStatus.addEventListener("click", syncNow);
     els.saveCloudSyncBtn.addEventListener("click", saveCloudSyncSettings);
     document.addEventListener("visibilitychange", () => {
+      if (document.hidden && autoPushTimer) {
+        clearTimeout(autoPushTimer);
+        autoPushTimer = null;
+        if (state.gistId && state.githubToken) syncNow();
+        return;
+      }
       if (
         !document.hidden && state.gistId && state.githubToken &&
         Date.now() - lastSyncAt > 30_000

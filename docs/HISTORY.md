@@ -184,3 +184,22 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 13 — Mobile Bottom Navigation Bar, Hardened Auto-Sync, Auto-Push Rules & WebDesignTools Plugin
+- **Date:** 2026-12-27
+- **Goal:** Move mobile header to a clean bottom navigation bar (no name/logo, hidden in `#view-player`), guarantee automatic Gist sync across all mutations, update `AGENTS.md` for automatic verify-commit-push, and add Antigravity plugin metadata to `D:\Ai Projects\Tools\WebDesignTools`.
+- **Change:**
+  1. `D:\Ai Projects\Tools\WebDesignTools`: Added `.antigravity-plugin/plugin.json`, `.agents/plugins/marketplace.json`, and `skills/web-design-tools/SKILL.md` matching the local plugin structure of `TokenEconomizer` and `Floorplan`.
+  2. `styles.css`: Moved `.topbar` to fixed bottom (`bottom: 0; border-top; safe-area-inset-bottom`) on `<= 768px`, hid `.brand-btn`, `.brand-logo`, `.brand-text`, `.breadcrumb-sep`, `.breadcrumb-subject`, `.mobile-home-brand`, hid `.topbar` inside `#view-player`, added bottom padding to `#view-home`/`#view-subject`/`#view-results`, and positioned `.toast-banner` above the bar.
+  3. `quizforge.js`: Added `scheduleAutoPush()` inside `saveState()` and `persistAnswerState()`, flushed pending sync via `syncAfterDeletion()` in `finishQuizSession()`, and flushed pending `autoPushTimer` on `visibilitychange` when `document.hidden`.
+  4. `AGENTS.md`: Updated to automatically bump `sw.js`, update `FLOORPLAN.md` + `docs/HISTORY.md`, commit (zero secrets), and `git push origin main` once all checks pass (strictly < 25 lines).
+  5. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v7"`.
+  6. `verify-quizforge.mjs`: Added assertions for bottom bar position (`bottom >= 800`), hidden logo/text, and hidden bar inside `#view-player`.
+- **Environment:** Windows PowerShell / Node.js / Playwright (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax check, unit tests, and Desktop/Mobile visual verification all pass; zero secrets; clean push to `origin/main`.
+- **Actual:** `node --check quizforge.js sw.js` exited 0; `node --test tests/*.test.js` passed (5/5); `verify-quizforge.mjs` passed all Desktop & Mobile assertions with 0 console/page errors and screenshots verified visually.
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A

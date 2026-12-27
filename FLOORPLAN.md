@@ -23,7 +23,7 @@ QuizForge is a dual-mode academic quiz tool:
 | `sync-merge.js` | `QuizForgeSyncMerge` (`mergeTimedItems`, `mergeQuizItems`, `filterTombstonedData`, `mergeTimestampMaps`, `pruneAcknowledgedTombstones`, `TOMBSTONE_RETENTION_MS` = 30 days). |
 | `app.webmanifest` | PWA manifest (`start_url: ./quizforge.html`, `display: standalone`, `portrait`, icons `192`/`512`). |
 | `index.html` | Redirect shim to `./quizforge.html`. |
-| `sw.js` | Service Worker (`quizforge-pwa-v6`) caching `APP_ASSETS` (including `./index.html` and `./theme-init.js`) with network-first fetch fallback. |
+| `sw.js` | Service Worker (`quizforge-pwa-v7`) caching `APP_ASSETS` (including `./index.html` and `./theme-init.js`) with network-first fetch fallback. |
 | `icons/` | `icon16.png`, `icon48.png`, `icon128.png` (extension), `icon-192.png`, `icon-512.png` (PWA). |
 | `tests/sync-merge.test.js` | Unit tests for `sync-merge.js` (not executed in this docs pass). |
 | `README.md` | Existing project readme (stale relative to recent changes). |
@@ -85,3 +85,4 @@ QuizForge is a dual-mode academic quiz tool:
 - `docs-baseline` (2026-12-27) — Created `FLOORPLAN.md`, `docs/HISTORY.md`, `AGENTS.md` (`Success`)
 - `wrong-bank-sync` (2026-12-27) — Fixed `mergeSubjectData()` `lectureMissed` merge, `retry` -> `lectureMissed` mastery sync, T/F prefix key alignment + `loadStorage()` dedupe logging, and `lectureMissed` orphan cleanup on quiz delete (`Success`)
 - `ui-polish-v6` (2026-12-27) — Compact mobile header (no logo), Saved Quizzes sort control (`Lecture #`, `Date Newest/Oldest`), collapsible `Topic Accuracy` accordion, `quizforge-pwa-v6`, and `D:\Ai Projects\Tools\WebDesignTools` visual test harness (`Success`)
+- `mobile-bottom-bar-v7` (2026-12-27) — Moved mobile `.topbar` to fixed bottom navigation bar (no name/logo, hidden in `#view-player`), hardened auto-sync (`saveState()`, `persistAnswerState()`, `finishQuizSession()`, `visibilitychange` flush), updated `AGENTS.md` auto-push workflow (<25 lines), added `WebDesignTools` Antigravity plugin metadata, and bumped `sw.js` to `quizforge-pwa-v7` (`Success`)

@@ -2051,63 +2051,72 @@ body:has(.modal-backdrop:not(.hidden)) { overflow: hidden; }
 
 @media (max-width: 768px) {
   .topbar {
+    position: fixed;
+    top: auto;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 30;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: center;
     gap: 8px;
-    padding: calc(env(safe-area-inset-top, 0px) + 8px) 14px 8px;
-    min-height: 48px;
+    padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+    min-height: 56px;
     height: auto;
+    border-top: 1px solid var(--border);
+    border-bottom: 0;
+    background: var(--surface);
   }
+  body:has(#view-player:not(.hidden)) .topbar {
+    display: none !important;
+  }
+  .brand-btn,
   .brand-logo,
+  .brand-text,
+  .breadcrumb-sep,
+  .breadcrumb-subject,
   .mobile-home-brand,
   .mobile-home-brand-logo {
     display: none !important;
   }
-  .brand-btn {
-    padding: 4px 2px;
-    gap: 0;
-  }
-  .brand-text {
-    font-size: 16px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-  }
-  .breadcrumb-sep,
-  .breadcrumb-subject {
-    font-size: 13px;
-    max-width: 110px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .topbar-actions {
-    gap: 6px;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
   }
   #dock-home-btn {
-    min-height: 34px;
-    padding: 4px 9px;
-    font-size: 12px;
+    min-height: 40px;
+    padding: 6px 14px;
+    font-size: 13px;
   }
   #cloud-sync-status {
-    min-height: 34px;
-    padding: 4px 9px;
-    font-size: 11.5px;
+    min-height: 40px;
+    padding: 6px 12px;
+    font-size: 12px;
     white-space: nowrap;
   }
   .settings-gear-btn {
-    width: 36px;
-    height: 36px;
-    min-width: 36px;
-    min-height: 36px;
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
     padding: 0;
   }
-  .app-container { padding-top: 12px; }
+  .app-container { padding-top: calc(env(safe-area-inset-top, 0px) + 12px); }
   #view-home,
   #view-subject,
-  #view-player,
   #view-results {
     padding-top: 4px;
+    padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+  #view-player {
+    padding-top: 4px;
+  }
+  .toast-banner {
+    bottom: calc(76px + env(safe-area-inset-bottom));
   }
 }
 
