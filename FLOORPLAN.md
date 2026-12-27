@@ -51,7 +51,7 @@ QuizForge is a dual-mode academic quiz tool:
 ## 5. Storage, Backups & GitHub Gist Sync
 - **`chrome.storage.local` keys**: `subjects`, `pendingQuiz`, `activeSession`, `autoBackupEnabled`, `gistId`, `githubToken`, `deletedQuizIds`, `deletedSubjectIds`, `syncDeviceAcks`, `lastSelectedSubjectId`, `oralBiologyMode`.
 - **`localStorage` keys**: `quizforge_theme`, `quizforge_streak_settings`, plus JSON fallback copies of storage keys when running outside the extension (PWA/standalone mode).
-- **Auto-Backup**: `triggerAutoBackup()` calls `chrome.downloads.download` to overwrite `QuizForge/quizforge-autobackup.json` using a `data:application/json;charset=utf-8,...` URL.
+- **Auto-Backup**: `triggerAutoBackup()` calls `chrome.downloads.download` to overwrite `QuizForge/quizforge-autobackup.json` using a `Blob` object URL (revoked on completion/interruption or timeout); runs on quiz finish, subject deletion, and backup import (not per question), and pauses for the session with a toast if canceled by the browser's "Ask where to save" dialog.
 - **GitHub Gist Two-Way Sync**: `syncNow()` and `pushCloudData()` sync `quizforge-sync.json` via GitHub Gist API using `QuizForgeSyncMerge` tombstone filtering (`deletedQuizIds`, `deletedSubjectIds`, `syncDeviceAcks`, 30-day retention).
 
 ## 6. How to Run & Test
@@ -68,7 +68,7 @@ QuizForge is a dual-mode academic quiz tool:
 - `content.js`: `#qf-ob-mode-wrap` uses class `hidden` (line 493) while toggle helpers use `.qf-hidden` (line 562).
 - `content.js`: `setStatus()` message uses `n` in Oral Biology mode (line 616).
 - `quizforge.js`: `mergeSubjectData()` merges `lectureMissed` via `mergeLectureMissedMaps(latest.lectureMissed, earlier.lectureMissed)` (fixed 2026-12-27; retry mastery sync, T/F prefix key alignment, `loadStorage()` dedupe logging, and `lectureMissed` orphan cleanup on quiz delete also applied).
-- `quizforge.js`: `triggerAutoBackup()` uses a `data:application/json;charset=utf-8,...` URL (line 1040).
+- `quizforge.js`: `triggerAutoBackup()` now uses a `Blob` object URL instead of a `data:` URI (fixed 2026-12-27; removed per-question calls in `recordQuestionAnswer()` and added `USER_CANCELED` session pause).
 - `quizforge.js`: `githubToken` is stored in plaintext in `chrome.storage.local` / `localStorage` fallback.
 - `sw.js`: `APP_ASSETS` (`quizforge-pwa-v3`) omits `./theme-init.js` and `./index.html`.
 - `README.md` and `repomix-output.xml` are stale relative to recent commits.

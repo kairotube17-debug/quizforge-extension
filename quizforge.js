@@ -1054,22 +1054,57 @@
     };
   }
 
+  let autoBackupPausedForSession = false;
+
   function triggerAutoBackup() {
-    if (!isExtension || !state.autoBackupEnabled) return;
+    if (!isExtension || !state.autoBackupEnabled || autoBackupPausedForSession) return;
     if (autoBackupTimer) clearTimeout(autoBackupTimer);
     autoBackupTimer = setTimeout(() => {
       autoBackupTimer = null;
-      if (!state.autoBackupEnabled) return;
+      if (!state.autoBackupEnabled || autoBackupPausedForSession) return;
       const backup = JSON.stringify(createBackupPayload());
-      const url = `data:application/json;charset=utf-8,${encodeURIComponent(backup)}`;
+      const blob = new Blob([backup], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      let revoked = false;
+      const revokeUrl = () => {
+        if (revoked) return;
+        revoked = true;
+        URL.revokeObjectURL(url);
+      };
+      const fallbackTimer = setTimeout(revokeUrl, 30000);
+      const pauseForUserCancel = () => {
+        if (autoBackupPausedForSession) return;
+        autoBackupPausedForSession = true;
+        showToast("Auto-backup paused for this session: your browser's \"Ask where to save each file before downloading\" setting is intercepting silent backups. Disable it in browser settings or turn off Auto-Backup in QuizForge Settings.");
+      };
       chrome.downloads.download({
         url,
         filename: "QuizForge/quizforge-autobackup.json",
         conflictAction: "overwrite",
         saveAs: false
-      }, () => {
+      }, (downloadId) => {
         const error = chrome.runtime.lastError;
-        if (error) console.error("Unable to create automatic QuizForge backup:", error.message);
+        if (error) {
+          clearTimeout(fallbackTimer);
+          revokeUrl();
+          console.error("Unable to create automatic QuizForge backup:", error.message);
+          if (/cancel/i.test(error.message || "")) pauseForUserCancel();
+          return;
+        }
+        if (downloadId === undefined || !chrome.downloads?.onChanged) return;
+        const onChanged = (delta) => {
+          if (delta.id !== downloadId) return;
+          const nextState = delta.state?.current;
+          if (nextState === "complete" || nextState === "interrupted") {
+            chrome.downloads.onChanged.removeListener(onChanged);
+            clearTimeout(fallbackTimer);
+            revokeUrl();
+            if (delta.error?.current === "USER_CANCELED") {
+              pauseForUserCancel();
+            }
+          }
+        };
+        chrome.downloads.onChanged.addListener(onChanged);
       });
     }, 2000);
   }
@@ -2830,7 +2865,7 @@
     const now = Date.now();
     touchSubject(subject, now);
     if (session.mode === "lecture-missed") {
-      if (recordLectureMissedAnswer(subject, session, question, now)) triggerAutoBackup();
+      recordLectureMissedAnswer(subject, session, question, now);
       return;
     }
 
@@ -2911,7 +2946,8 @@
         wrongBankUpdated = true;
       }
     }
-    if (wrongBankUpdated) triggerAutoBackup();
+    // Auto-backup runs on quiz finish, subject deletion, or backup import (not per question).
+    void wrongBankUpdated;
   }
 
   async function finishQuizSession() {

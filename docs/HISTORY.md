@@ -102,3 +102,19 @@
 - **Status:** `Success`
 - **Commit:** `75f917c`
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 9 — Fix Per-Question Auto-Backup Save As Dialog
+- **Date:** 2026-12-27
+- **Goal:** Stop triggering a Save As dialog on every answered question in `quizforge.js`.
+- **Change:** Updated `quizforge.js`:
+  1. Removed both `triggerAutoBackup()` calls inside `recordQuestionAnswer()` (auto-backup now runs only in `finishQuizSession()`, subject deletion, and backup import).
+  2. Replaced `data:application/json;charset=utf-8,...` URL in `triggerAutoBackup()` with `URL.createObjectURL(new Blob([backup], { type: "application/json" }))`, revoked cleanly via `chrome.downloads.onChanged` or a 30s fallback timeout.
+  3. Added session-scoped `autoBackupPausedForSession` flag: if `chrome.downloads.download` fails with a cancellation error or `USER_CANCELED`, auto-backup pauses for the session and shows a helpful toast.
+- **Environment:** Windows PowerShell / Node.js (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** No Save As prompts mid-quiz, clean `Blob` URL download lifecycle, and passing syntax/unit checks.
+- **Actual:** `node --check quizforge.js` exited 0; `node --test tests/*.test.js` passed (2/2).
+- **Root Cause:** `recordQuestionAnswer()` called `triggerAutoBackup()` on every answered question, and `triggerAutoBackup()` used a huge `data:` URI without handling `USER_CANCELED`.
+- **Status:** `Success`
+- **Commit:** local commit pending
+- **What Must Change Before Retrying:** N/A
