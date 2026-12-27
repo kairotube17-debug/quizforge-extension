@@ -23,7 +23,7 @@ QuizForge is a dual-mode academic quiz tool:
 | `sync-merge.js` | `QuizForgeSyncMerge` (`mergeTimedItems`, `mergeQuizItems`, `filterTombstonedData`, `mergeTimestampMaps`, `pruneAcknowledgedTombstones`, `TOMBSTONE_RETENTION_MS` = 30 days). |
 | `app.webmanifest` | PWA manifest (`start_url: ./quizforge.html`, `display: standalone`, `portrait`, icons `192`/`512`). |
 | `index.html` | Redirect shim to `./quizforge.html`. |
-| `sw.js` | Service Worker (`quizforge-pwa-v14`) caching `APP_ASSETS` (including `./index.html`, `./theme-init.js`, `./streak-animations.css`, `./streak-animations.js`, and all `assets/sprites/.../*.png` frames + `manifest.json`) with network-first fetch fallback. |
+| `sw.js` | Service Worker (`quizforge-pwa-v15`) caching `APP_ASSETS` (including `./index.html`, `./theme-init.js`, `./streak-animations.css`, `./streak-animations.js`, and all `assets/sprites/.../*.png` frames + `manifest.json`) with network-first fetch fallback. |
 | `streak-animations.js` | `QuizForgeStreakAnimations` — Real Game Sprite Edition (Mario SMW, Hulk SNES, Spider-Man Arcade, Goku 3DS) loaded locally from `assets/sprites/` with `ctx.imageSmoothingEnabled = false` and WAAPI DOM card physics. |
 | `assets/sprites/` | Local offline transparent PNG sprite frames (`mario/`, `hulk/`, `spidey/`, `goku/`) + `manifest.json`. |
 | `streak-animations.css` | GPU-only (`transform`, `opacity`), non-blocking (`pointer-events: none`), theme-aware styles for `.qf-sk-overlay`, pixel plates, modern badges, focus edge glow, mobile safe-area offsets, and `prefers-reduced-motion`. |
@@ -63,7 +63,7 @@ QuizForge is a dual-mode academic quiz tool:
 - **PWA / Standalone**: Serve `D:\Ai Projects\QuizForge\quizforge-extension` over HTTP(S) and open `index.html` or `quizforge.html` to test `app.webmanifest` and `sw.js`.
 
 ## 7. Current Status
-- **Verified on disk**: All core files, `icons/`, and `.git` history (up to `7ade21d` on 2026-12-27; custom accessible dropdowns, concentric border radii, `content.js` cleanup, and `quizforge-pwa-v10` committed cleanly).
+- **Verified on disk**: All core files, `icons/`, `assets/sprites/`, and `.git` history (UI fixes: `.player-nav` inside `.player-main`, removed `due for review` / `due` UI, added `#subject-view-total-questions`, and bumped `sw.js` to `quizforge-pwa-v15`).
 - **Unverified runtime areas**: Extension loading in Chrome, live AI Studio DOM injection/extraction, GitHub Gist sync round-trip, PWA offline caching, and `tests/sync-merge.test.js` were NOT executed during this documentation pass.
 
 ## 8. Known Issues & Technical Debt
@@ -93,3 +93,4 @@ QuizForge is a dual-mode academic quiz tool:
 - `streak-animations-v11` (2026-12-27) — Added `streak-animations.js` & `streak-animations.css` (8 Retro Pixel + 3 Modern Motion + Random + Off), `<optgroup>` support in `initCustomSelect()`, wired `#streak-style-select` & `#streak-preview-btn` in `#panel-streaks`, added `tests/streak-animations.test.js`, and bumped `sw.js` to `quizforge-pwa-v11` (`Success`)
 - `streak-animations-hd-v12` (2026-12-27) — Overhauled `streak-animations.js` & `streak-animations.css` into 8 high-detail HD 2D cel-shaded Canvas character/action scenes interacting with `#question-card`, `.question-navigator`, `.question-map button`, and `#explanation-panel` via WAAPI (`fill: "none"`), added legacy ID migration, smart Preview modal close inside `#view-player`, and bumped `sw.js` to `quizforge-pwa-v12` (`Success`)
 - `streak-animations-real-sprites-v13` (2026-12-27) — Replaced all procedural character drawings with real local game sprite frames in `assets/sprites/` (border flood-fill cleaned from the 6 user-provided sheets), wired 4 real hero scenes (`mario-run`, `hulk-smash`, `spidey-swing`, `goku-beam`) + `minimal-focus` + `random` + `off`, deleted `tmp-sprites/`, and bumped `sw.js` to `quizforge-pwa-v13` (`Success`)
+- `ui-fixes-v15` (2026-12-27) — Moved `.player-nav` inside `.player-main` (flex column `gap: 16px`), removed `due for review` / `due` UI while preserving underlying `dueAt` data, added `#subject-view-total-questions` summing all saved quizzes, and bumped `sw.js` to `quizforge-pwa-v15` (`Success`)

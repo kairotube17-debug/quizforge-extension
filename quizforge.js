@@ -655,8 +655,8 @@
     // Subject
     subjectViewTitle: document.getElementById("subject-view-title"),
     subjectViewMeta: document.getElementById("subject-view-meta"),
+    subjectViewTotalQuestions: document.getElementById("subject-view-total-questions"),
     wrongBankCountTitle: document.getElementById("wrong-bank-count-title"),
-    wrongBankDueCount: document.getElementById("wrong-bank-due-count"),
     retryBankBtn: document.getElementById("retry-bank-btn"),
     copyBoosterPromptBtn: document.getElementById("copy-booster-prompt-btn"),
     quizzesList: document.getElementById("quizzes-list"),
@@ -1168,13 +1168,6 @@
         ? subject.topicStats
         : {}
     };
-  }
-
-  function getDueCount(subject, now = Date.now()) {
-    return (subject.wrongBank || []).filter((item) => {
-      const dueAt = Number(item.dueAt);
-      return (Number.isFinite(dueAt) ? dueAt : 0) <= now;
-    }).length;
   }
 
   function shuffleArray(arr) {
@@ -2084,7 +2077,6 @@
     for (const subj of state.subjects) {
       const quizCount = (subj.quizzes || []).length;
       const wrongCount = (subj.wrongBank || []).length;
-      const dueCount = getDueCount(subj);
 
       const card = document.createElement("div");
       card.className = "glass-card subject-card";
@@ -2106,12 +2098,7 @@
       wrongPill.className = "stat-pill" + (wrongCount > 0 ? " has-wrong" : "");
       wrongPill.textContent = `${wrongCount} wrong bank`;
 
-      const duePill = document.createElement("span");
-      duePill.className = "stat-pill due-stat-pill";
-      duePill.textContent = `${dueCount} due`;
-      duePill.classList.toggle("has-due", dueCount > 0);
-
-      stats.append(quizPill, wrongPill, duePill);
+      stats.append(quizPill, wrongPill);
       top.append(title, stats);
 
       const footer = document.createElement("div");
@@ -2163,21 +2150,6 @@
       card.append(top, footer);
       card.addEventListener("click", () => openSubject(subj.id));
       els.subjectsGrid.appendChild(card);
-    }
-  }
-
-  function refreshDueCounts() {
-    els.subjectsGrid.querySelectorAll(".subject-card").forEach((card) => {
-      const subject = state.subjects.find((item) => item.id === card.dataset.subjectId);
-      const duePill = card.querySelector(".due-stat-pill");
-      if (subject && duePill) {
-        duePill.textContent = `${getDueCount(subject)} due`;
-        duePill.classList.toggle("has-due", getDueCount(subject) > 0);
-      }
-    });
-    const subject = getCurrentSubject();
-    if (subject && !views.subject.classList.contains("hidden")) {
-      els.wrongBankDueCount.textContent = `${getDueCount(subject)} due for review`;
     }
   }
 
@@ -2324,9 +2296,13 @@
 
     els.subjectViewTitle.textContent = subj.name;
     els.subjectViewMeta.textContent = `${quizzes.length} saved ${quizzes.length === 1 ? "quiz" : "quizzes"}`;
+    const totalQuestions = quizzes.reduce(
+      (sum, quiz) => sum + (Array.isArray(quiz?.questions) ? quiz.questions.length : 0),
+      0
+    );
+    els.subjectViewTotalQuestions.textContent = `${totalQuestions} total ${totalQuestions === 1 ? "question" : "questions"}`;
 
     els.wrongBankCountTitle.textContent = `${wrongBank.length} ${wrongBank.length === 1 ? "Question" : "Questions"} to Review`;
-    els.wrongBankDueCount.textContent = `${getDueCount(subj)} due for review`;
     els.retryBankBtn.disabled = wrongBank.length === 0;
     els.copyBoosterPromptBtn.classList.toggle("hidden", wrongBank.length === 0);
 
@@ -4548,7 +4524,6 @@ ${JSON.stringify(selected, null, 2)}`;
     setCloudSyncStatus(state.gistId && state.githubToken ? "Syncing..." : "Local Only");
     bindEvents();
     renderHome();
-    setInterval(refreshDueCounts, 60_000);
     if (state.pendingQuiz) {
       openPendingQuizModal();
     }

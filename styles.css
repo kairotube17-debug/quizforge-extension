@@ -559,7 +559,7 @@ body:has(.modal-backdrop:not(.hidden)) { overflow: hidden; }
   letter-spacing: -0.02em;
 }
 .subject-card-stats { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
-.stat-pill, .due-stat-pill {
+.stat-pill {
   padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -568,8 +568,7 @@ body:has(.modal-backdrop:not(.hidden)) { overflow: hidden; }
   font-size: 11px;
   font-weight: 550;
 }
-.stat-pill.has-wrong,
-.due-stat-pill.has-due {
+.stat-pill.has-wrong {
   border-color: var(--primary);
   background: var(--primary-soft);
   color: var(--text);
@@ -661,11 +660,11 @@ body:has(.modal-backdrop:not(.hidden)) { overflow: hidden; }
   font-weight: 600;
   letter-spacing: -0.02em;
 }
-.wrong-bank-card .due-count-text {
-  margin: 6px 0 0;
-  color: var(--accent-text);
-  font-size: 12px;
-  font-weight: 600;
+.subject-total-questions {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 .wrong-bank-description {
   margin: 12px 0 0;
@@ -1314,8 +1313,14 @@ body:has(.modal-backdrop:not(.hidden)) { overflow: hidden; }
   box-shadow: 0 0 0 2px var(--primary), 0 0 0 4px var(--danger-border);
 }
 
-.player-main { display: contents; }
-.question-card { grid-column: 2; min-width: 0; margin: 0; padding: clamp(18px, 3vw, 28px); }
+.player-main {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.question-card { min-width: 0; margin: 0; padding: clamp(18px, 3vw, 28px); }
 .question-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
 .lecture-mastery-pill {
   display: inline-flex;
@@ -1448,13 +1453,11 @@ body:has(.modal-backdrop:not(.hidden)) { overflow: hidden; }
 .explanation-badge.new { color: var(--badge-new-text); background: var(--badge-new-bg); }
 
 .player-nav {
-  grid-column: 2;
   display: flex;
   width: 100%;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-top: 16px;
 }
 .player-nav .btn {
   height: 48px;
@@ -2194,7 +2197,7 @@ body:has(.modal-backdrop:not(.hidden)) { overflow: hidden; }
 @media (min-width: 1101px) {
   #view-player { grid-template-columns: 272px minmax(0, 1fr) 272px; }
   .question-navigator { grid-column: 1; }
-  .question-card, .player-nav { grid-column: 2; }
+  .player-main { grid-column: 2; }
   .explanation-panel { grid-column: 3; }
 }
 
@@ -2210,11 +2213,11 @@ body:has(.modal-backdrop:not(.hidden)) { overflow: hidden; }
     gap: 14px;
     padding: calc(env(safe-area-inset-top, 16px) + 14px) 0 0;
   }
-  .player-top-bar { grid-column: 1; margin-bottom: 0; }
-  .question-navigator { grid-column: 1; position: static; top: auto; margin-bottom: 0; padding: 16px; }
-  .question-card, .explanation-panel, .player-nav { grid-column: 1; }
-  .question-card { padding: 18px; }
-  .explanation-panel { position: static; min-height: 0; padding: 16px; }
+  .player-main { display: contents; }
+  .player-top-bar { grid-column: 1; order: 1; margin-bottom: 0; }
+  .question-navigator { grid-column: 1; order: 2; position: static; top: auto; margin-bottom: 0; padding: 16px; }
+  .question-card { grid-column: 1; order: 3; padding: 18px; }
+  .explanation-panel { grid-column: 1; order: 4; position: static; min-height: 0; padding: 16px; }
   .explanation-panel.is-placeholder { display: none; }
   .question-map {
     grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
@@ -2223,7 +2226,7 @@ body:has(.modal-backdrop:not(.hidden)) { overflow: hidden; }
     overflow-y: visible;
   }
   .player-title-wrap { justify-content: flex-end; }
-  .player-nav { margin-right: 0; margin-left: 0; }
+  .player-nav { grid-column: 1; order: 5; margin-top: 0; margin-right: 0; margin-left: 0; }
   .player-nav .btn { height: 48px; min-width: 0; flex: 1; }
 }
 

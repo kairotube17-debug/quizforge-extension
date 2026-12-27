@@ -365,3 +365,20 @@
 - **Status:** `Success`
 - **Commit:** `HEAD` (local commit only; no `git push` per user override)
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 23 — Player Nav Hug, Remove `due` UI & Total Questions Count (`v15`)
+- **Date:** 2026-12-27
+- **Goal:** Keep `← Back` / `Next →` directly underneath `#question-card`, remove `due for review` / `due` labels from the UI without removing underlying `dueAt`/`nextReview` data, and display total saved question count under `X saved quizzes` on Subject view.
+- **Change:**
+  1. `quizforge.html`, `styles.css`: Moved `.player-nav` inside `.player-main`, replaced `.player-main { display: contents; }` with flex column (`grid-column: 2; gap: 16px; min-width: 0;`), removed redundant `grid-column: 2` / `margin-top: 16px`, updated `@media (min-width: 1101px)` to `.player-main { grid-column: 2; }`, and restored `display: contents` + explicit `order: 1..5` inside `@media (max-width: 900px)`.
+  2. `quizforge.html`, `quizforge.js`, `styles.css`: Removed `#wrong-bank-due-count`, `duePill` / `.due-stat-pill`, `refreshDueCounts()`, `setInterval(refreshDueCounts, 60_000)`, `getDueCount()`, and `.wrong-bank-card .due-count-text` while preserving all `dueAt`/`nextReview` data and sorting.
+  3. `quizforge.html`, `quizforge.js`, `styles.css`: Added `#subject-view-total-questions` directly below `#subject-view-meta` summing all `subj.quizzes` questions regardless of collapsed groups or sort mode.
+  4. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v15"`.
+- **Environment:** Windows PowerShell / Node.js / Playwright (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax checks, unit tests, and visual verification pass with 0 errors and 0 horizontal overflow.
+- **Actual:** `node --check quizforge.js sw.js streak-animations.js` exited 0; `node --test tests/*.test.js` passed (11/11); `verify-quizforge.mjs` passed all Desktop, Mobile, and reduced-motion checks with 0 errors. Targeted Playwright check verified 0 due pills/labels on Home and `3 saved quizzes` / `100 total questions` on Subject view.
+- **Root Cause:** `.player-main { display: contents; }` placed `.player-nav` in grid row 3 below the tall 64-pill `.question-navigator`.
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A
