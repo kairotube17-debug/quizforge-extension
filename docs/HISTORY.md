@@ -398,3 +398,20 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 25 — Mobile Single-Row Horizontal Swipeable `.question-map` (`v17`)
+- **Date:** 2026-12-30
+- **Goal:** Convert `.question-map` inside `#view-player` on mobile (`<= 768px`) from a tall multi-row wrapped grid into a compact single-row horizontal scrollable strip while keeping Desktop (`> 768px`) as the exact 5-column vertical grid.
+- **Change:**
+  1. `styles.css`: Inside `@media (max-width: 900px)`, changed `#view-player` to `grid-template-columns: minmax(0, 1fr);` and added `min-width: 0; max-width: 100%;` to `.question-navigator` and `.segmented-stats`. Inside `@media (max-width: 768px)`, styled `.question-map` as a single horizontal `flex-wrap: nowrap` scrollable row with `padding: 6px`, hidden scrollbar, `scroll-snap-type: x proximity`, and `36px` pills (`scroll-snap-align: center`). Removed conflicting `.segmented-stats { margin-bottom: 14px; }` and `.question-map { gap: 6px; margin-top: 10px; }` from `@media (max-width: 640px)`. Desktop rules untouched.
+  2. `quizforge.js` (`renderPlayer`): Replaced `activePill?.scrollIntoView(...)` with mobile-aware `els.questionMap.scrollTo({ left: Math.max(0, targetLeft), behavior: "smooth" })` at `<= 768px` to auto-center the active pill horizontally without scrolling the page vertically.
+  3. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v17"`.
+- **Environment:** Linux VM / Node.js / Python Playwright Chromium (`quizforge-extension`).
+- **Expected:** Syntax checks, unit tests, mobile single-row overflow/centering checks, and desktop 5-column grid regression check all pass with zero console/page errors.
+- **Actual:** `node --check quizforge.js sw.js` exited 0; `node --test tests/*.test.js` passed (11/11). Playwright verified Mobile `390×844` (`pageScrollWidth: 390`, `mapScrollWidth: 1544 > 328`, `maxTopDiff: 0` across all 35 pills, Q18 centered with `centerDeltaPx: 0` and `6px` vertical glow clearance, options A–D above `.player-nav`) and Desktop `1280×800` (5-column × 7-row vertical grid, `overflowY: auto`), with 0 console/page errors. (`D:\Ai Projects\Tools\WebDesignTools\verify-quizforge.mjs` is a Windows-only path not present on this Linux VM.)
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A
+

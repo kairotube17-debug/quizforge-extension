@@ -2925,7 +2925,14 @@
       return pill;
     }));
     const activePill = els.questionMap.querySelector(".is-current");
-    activePill?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    if (activePill && els.questionMap) {
+      if (window.matchMedia("(max-width: 768px)").matches) {
+        const targetLeft = activePill.offsetLeft - (els.questionMap.clientWidth - activePill.offsetWidth) / 2;
+        els.questionMap.scrollTo({ left: Math.max(0, targetLeft), behavior: "smooth" });
+      } else {
+        activePill.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+    }
 
     // Question card
     const answered = current.selectedAnswer !== null;
