@@ -415,3 +415,19 @@
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
 
+
+## Entry 26 — Lock Mobile `.player-nav` Fixed Edge-to-Edge (`v18`)
+- **Date:** 2026-12-30
+- **Goal:** Fix `.player-nav` on mobile (`<= 768px`) having 16px side gaps and sticky jitter by locking it `position: fixed` full-width edge-to-edge at the bottom of the viewport with proper scroll clearance, keeping Desktop (`> 768px`) unchanged.
+- **Change:**
+  1. `styles.css`: Inside `@media (max-width: 768px)`, set `#view-player` `padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px))` and locked `.player-nav` to `position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; width: 100%; margin: 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); background: var(--surface); box-sizing: border-box;`.
+  2. `styles.css`: Inside `@media (max-width: 640px)`, set `body:has(#view-player:not(.hidden)) .app-container { padding-bottom: 0; }` and removed the conflicting sticky `.player-nav` block while keeping `.player-nav .btn { min-height: 46px; flex: 1; }`. Verified `body`, `.app-container`, and `#view-player` have no `transform`, `filter`, or `perspective` (and `#view-player` is not targeted by `qfViewEnter`).
+  3. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v18"`.
+- **Environment:** Linux VM / Node.js / Python Playwright Chromium (`quizforge-extension`).
+- **Expected:** Syntax checks, unit tests, mobile fixed full-width bar & explanation clearance checks, and desktop regression check all pass with zero console/page errors.
+- **Actual:** `node --check quizforge.js sw.js` exited 0; `node --test tests/*.test.js` passed (11/11). Playwright verified Mobile `390×844` (`.player-nav`: `position: "fixed"`, `left: 0`, `right: 390`, `width: 390`, `bottom: 844`, `pageScrollWidth: 390`, `clearancePx: 96.375` below `#explanation-panel`, ancestors `transform/filter/perspective: "none"`) and Desktop `1280×800` (`.player-nav`: `position: "static"`, `gapBelowCard: 16`), with 0 console/page errors.
+- **Root Cause:** `.player-nav` previously used `position: sticky; bottom: 0;` inside `.app-container` (`width: calc(100% - 32px)`), causing 16px horizontal side gaps and iOS scroll jitter.
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A
+

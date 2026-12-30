@@ -2321,6 +2321,20 @@ body:has(.modal-backdrop:not(.hidden)) { overflow: hidden; }
   }
   #view-player {
     padding-top: 4px;
+    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+  .player-nav {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    width: 100%;
+    margin: 0;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    box-sizing: border-box;
   }
   .question-navigator {
     min-width: 0;
@@ -2371,7 +2385,7 @@ body:has(.modal-backdrop:not(.hidden)) { overflow: hidden; }
 
 @media (max-width: 640px) {
   .app-container { width: calc(100% - 32px); padding: 26px 0 calc(96px + env(safe-area-inset-bottom)); }
-  body:has(#view-player:not(.hidden)) .app-container { padding-bottom: env(safe-area-inset-bottom); }
+  body:has(#view-player:not(.hidden)) .app-container { padding-bottom: 0; }
   .section-header { align-items: stretch; flex-direction: column; gap: 16px; margin-bottom: 19px; }
   .section-header > .btn { width: 100%; min-height: 44px; }
   .page-title { font-size: 24px; }
@@ -2413,15 +2427,6 @@ body:has(.modal-backdrop:not(.hidden)) { overflow: hidden; }
   .options-container { gap: 8px; }
   .option-btn { min-height: 56px; gap: 11px; padding: 12px; font-size: 15px; }
   .option-key { width: 29px; height: 29px; flex-basis: 29px; }
-  .player-nav {
-    position: sticky;
-    bottom: 0;
-    z-index: 10;
-    margin: 16px 0 calc(-1 * env(safe-area-inset-bottom));
-    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--border);
-    background: var(--surface);
-  }
   .player-nav .btn { min-height: 46px; flex: 1; }
   .results-summary-card { padding: 24px 16px; }
   .results-percentage { width: 144px; height: 144px; font-size: 36px; }
