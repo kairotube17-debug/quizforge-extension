@@ -83,9 +83,101 @@
     return normalizedTombstones;
   }
 
+  function normalizeSessionTs(value) {
+    const n = Number(value);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+  }
+
+  function countAnsweredQuestions(session) {
+    if (!session || !Array.isArray(session.questions)) return 0;
+    let count = 0;
+    for (const q of session.questions) {
+      if (!q || typeof q !== "object") continue;
+      const hasMcqOrTf = q.selectedAnswer !== null && q.selectedAnswer !== undefined;
+      const hasEssayText = typeof q.answerText === "string" && q.answerText.trim().length > 0;
+      const hasTickedRows = Array.isArray(q.tickedRows) && q.tickedRows.length > 0;
+      if (hasMcqOrTf || hasEssayText || hasTickedRows) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  function mergeActiveSession(local, remote, mergedSubjects = []) {
+    const localSession = local?.activeSession &&
+      typeof local.activeSession === "object" &&
+      Array.isArray(local.activeSession.questions) &&
+      local.activeSession.questions.length > 0
+      ? local.activeSession
+      : null;
+
+    const remoteSession = remote?.activeSession &&
+      typeof remote.activeSession === "object" &&
+      Array.isArray(remote.activeSession.questions) &&
+      remote.activeSession.questions.length > 0
+      ? remote.activeSession
+      : null;
+
+    const localTs = Math.max(
+      normalizeSessionTs(local?.activeSessionUpdatedAt),
+      normalizeSessionTs(localSession?.updatedAt)
+    );
+    const remoteTs = Math.max(
+      normalizeSessionTs(remote?.activeSessionUpdatedAt),
+      normalizeSessionTs(remoteSession?.updatedAt)
+    );
+
+    let winner;
+    if (remoteTs > localTs) {
+      winner = { activeSession: remoteSession, activeSessionUpdatedAt: remoteTs };
+    } else if (localTs > remoteTs) {
+      winner = { activeSession: localSession, activeSessionUpdatedAt: localTs };
+    } else {
+      if (localSession && remoteSession) {
+        const localAnswered = countAnsweredQuestions(localSession);
+        const remoteAnswered = countAnsweredQuestions(remoteSession);
+        if (remoteAnswered > localAnswered) {
+          winner = { activeSession: remoteSession, activeSessionUpdatedAt: remoteTs };
+        } else if (localAnswered > remoteAnswered) {
+          winner = { activeSession: localSession, activeSessionUpdatedAt: localTs };
+        } else {
+          const localIdx = Number.isFinite(Number(localSession.currentIndex)) ? Number(localSession.currentIndex) : 0;
+          const remoteIdx = Number.isFinite(Number(remoteSession.currentIndex)) ? Number(remoteSession.currentIndex) : 0;
+          winner = remoteIdx > localIdx
+            ? { activeSession: remoteSession, activeSessionUpdatedAt: remoteTs }
+            : { activeSession: localSession, activeSessionUpdatedAt: localTs };
+        }
+      } else if ((localSession || remoteSession) && localTs === 0) {
+        winner = {
+          activeSession: localSession || remoteSession,
+          activeSessionUpdatedAt: 0
+        };
+      } else {
+        winner = { activeSession: null, activeSessionUpdatedAt: localTs };
+      }
+    }
+
+    if (
+      winner.activeSession &&
+      Array.isArray(mergedSubjects) &&
+      !mergedSubjects.some((s) => s && s.id === winner.activeSession.subjectId)
+    ) {
+      return {
+        activeSession: null,
+        activeSessionUpdatedAt: winner.activeSessionUpdatedAt
+      };
+    }
+
+    return {
+      activeSession: winner.activeSession || null,
+      activeSessionUpdatedAt: normalizeSessionTs(winner.activeSessionUpdatedAt)
+    };
+  }
+
   return {
     TOMBSTONE_RETENTION_MS,
     filterTombstonedData,
+    mergeActiveSession,
     mergeQuizItems,
     mergeTimedItems,
     mergeTimestampMaps,

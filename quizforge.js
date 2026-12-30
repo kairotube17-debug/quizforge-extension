@@ -21,7 +21,8 @@
     GITHUB_TOKEN: "githubToken",
     DELETED_QUIZ_IDS: "deletedQuizIds",
     DELETED_SUBJECT_IDS: "deletedSubjectIds",
-    SYNC_DEVICE_ACKS: "syncDeviceAcks"
+    SYNC_DEVICE_ACKS: "syncDeviceAcks",
+    ACTIVE_SESSION_UPDATED_AT: "activeSessionUpdatedAt"
   };
 
   const THEME_STORAGE_KEY = "quizforge_theme";
@@ -615,7 +616,8 @@
     deletedSubjectIds: {},
     syncClientId: "",
     syncDeviceAcks: {},
-    session: null // active quiz session
+    session: null, // active quiz session
+    activeSessionUpdatedAt: 0
   };
   let answerSavePromise = Promise.resolve();
   let sessionSavePromise = Promise.resolve();
@@ -1266,7 +1268,8 @@
         (subject.wrongBank || []).map((item) => ({ ...item, subjectId: subject.id }))
       ),
       topicStats: Object.fromEntries(state.subjects.map((subject) => [subject.id, subject.topicStats || {}])),
-      activeSession: state.session
+      activeSession: state.session,
+      activeSessionUpdatedAt: state.activeSessionUpdatedAt
     };
   }
 
@@ -1369,7 +1372,9 @@
     return [
       STORAGE_KEYS.SUBJECTS,
       STORAGE_KEYS.DELETED_QUIZ_IDS,
-      STORAGE_KEYS.DELETED_SUBJECT_IDS
+      STORAGE_KEYS.DELETED_SUBJECT_IDS,
+      STORAGE_KEYS.ACTIVE_SESSION,
+      STORAGE_KEYS.ACTIVE_SESSION_UPDATED_AT
     ].some((key) => Object.prototype.hasOwnProperty.call(values, key));
   }
 
@@ -1392,11 +1397,47 @@
     });
   }
 
+  function repairActiveSessionQuestions(session) {
+    if (!session || typeof session !== "object" || !Array.isArray(session.questions) || session.questions.length === 0) {
+      return null;
+    }
+    if (session.mode === "normal" || session.mode === "exam") {
+      session.trackWrongAnswers = true;
+      session.mode = "practice";
+    }
+    if (!Number.isFinite(Number(session.streakCount)) || Number(session.streakCount) < 0) {
+      session.streakCount = 0;
+    }
+    if (!Array.isArray(session.streakIndices)) {
+      session.streakIndices = [];
+    }
+    session.questions = session.questions.map((question) => {
+      if (!question || typeof question !== "object" || question.type === "essay") return question;
+      const repaired = repairTrueFalseItem({ ...question, o: question.originalO });
+      if (repaired.type === "tf") {
+        const correctAnswer = repaired.o[0];
+        return {
+          ...question,
+          type: "tf",
+          originalO: repaired.o,
+          correctAnswer,
+          options: ["True", "False"],
+          ...(question.selectedAnswer !== null
+            ? { isCorrect: question.selectedAnswer === correctAnswer }
+            : {})
+        };
+      }
+      return question;
+    });
+    return session;
+  }
+
   async function loadStorage() {
     const data = await storageGet([
       STORAGE_KEYS.SUBJECTS,
       STORAGE_KEYS.PENDING_QUIZ,
       STORAGE_KEYS.ACTIVE_SESSION,
+      STORAGE_KEYS.ACTIVE_SESSION_UPDATED_AT,
       STORAGE_KEYS.AUTO_BACKUP,
       STORAGE_KEYS.GIST_ID,
       STORAGE_KEYS.GITHUB_TOKEN,
@@ -1486,38 +1527,12 @@
     const activeSession = data[STORAGE_KEYS.ACTIVE_SESSION];
     state.session = activeSession && Array.isArray(activeSession.questions) && activeSession.questions.length > 0 &&
       state.subjects.some((subject) => subject.id === activeSession.subjectId)
-      ? activeSession
+      ? repairActiveSessionQuestions(activeSession)
       : null;
-    if (state.session) {
-      if (state.session.mode === "normal" || state.session.mode === "exam") {
-        state.session.trackWrongAnswers = true;
-        state.session.mode = "practice";
-      }
-      if (!Number.isFinite(Number(state.session.streakCount)) || Number(state.session.streakCount) < 0) {
-        state.session.streakCount = 0;
-      }
-      if (!Array.isArray(state.session.streakIndices)) {
-        state.session.streakIndices = [];
-      }
-      state.session.questions = state.session.questions.map((question) => {
-        if (!question || typeof question !== "object" || question.type === "essay") return question;
-        const repaired = repairTrueFalseItem({ ...question, o: question.originalO });
-        if (repaired.type === "tf") {
-          const correctAnswer = repaired.o[0];
-          return {
-            ...question,
-            type: "tf",
-            originalO: repaired.o,
-            correctAnswer,
-            options: ["True", "False"],
-            ...(question.selectedAnswer !== null
-              ? { isCorrect: question.selectedAnswer === correctAnswer }
-              : {})
-          };
-        }
-        return question;
-      });
-    }
+    state.activeSessionUpdatedAt = Math.max(
+      getSafeTimestamp(data[STORAGE_KEYS.ACTIVE_SESSION_UPDATED_AT]),
+      getSafeTimestamp(state.session?.updatedAt)
+    );
     if (activeSession && !state.session) {
       storageRemove(STORAGE_KEYS.ACTIVE_SESSION).catch(() => {});
     }
@@ -1646,12 +1661,16 @@
       if (index === -1) subjects.push(subject);
       else subjects[index] = mergeSubjectData(subjects[index], subject, deletedQuizIds);
     }
+    const mergedSubjects = syncMerge.filterTombstonedData(subjects, deletedSubjectIds, deletedQuizIds);
+    const mergedSession = syncMerge.mergeActiveSession(local, remote, mergedSubjects);
     return {
       version: Math.max(Number(local?.version) || 1, Number(remote?.version) || 1),
       deletedQuizIds,
       deletedSubjectIds,
       deviceAcks,
-      subjects: syncMerge.filterTombstonedData(subjects, deletedSubjectIds, deletedQuizIds)
+      subjects: mergedSubjects,
+      activeSession: mergedSession.activeSession,
+      activeSessionUpdatedAt: mergedSession.activeSessionUpdatedAt
     };
   }
 
@@ -1669,13 +1688,25 @@
         wrongBank: [...subject.wrongBank].sort((a, b) => getWrongBankQuestionId(a).localeCompare(getWrongBankQuestionId(b))),
         topicStats: Object.fromEntries(Object.entries(subject.topicStats || {}).sort(([a], [b]) => a.localeCompare(b)))
       }));
+    const activeSession = data?.activeSession &&
+      typeof data.activeSession === "object" &&
+      Array.isArray(data.activeSession.questions) &&
+      data.activeSession.questions.length > 0
+      ? data.activeSession
+      : null;
+    const activeSessionUpdatedAt = getSafeTimestamp(
+      data?.activeSessionUpdatedAt,
+      getSafeTimestamp(activeSession?.updatedAt)
+    );
     return {
       version: Number(data?.version) || 1,
       subjects,
       deletedQuizIds: Object.fromEntries(Object.entries(deletedQuizIds).sort(([a], [b]) => a.localeCompare(b))),
       deletedSubjectIds: Object.fromEntries(Object.entries(deletedSubjectIds).sort(([a], [b]) => a.localeCompare(b))),
       deviceAcks: Object.fromEntries(Object.entries(syncMerge.normalizeTimestampMap(data?.deviceAcks))
-        .sort(([a], [b]) => a.localeCompare(b)))
+        .sort(([a], [b]) => a.localeCompare(b))),
+      activeSession,
+      activeSessionUpdatedAt
     };
   }
 
@@ -1766,7 +1797,9 @@
           subjects: state.subjects,
           deletedQuizIds: state.deletedQuizIds,
           deletedSubjectIds: state.deletedSubjectIds,
-          deviceAcks: state.syncDeviceAcks
+          deviceAcks: state.syncDeviceAcks,
+          activeSession: state.session,
+          activeSessionUpdatedAt: state.activeSessionUpdatedAt
         };
         const mergedData = mergeQuizData(localData, remoteData);
         mergedData.deletedQuizIds = syncMerge.pruneAcknowledgedTombstones(
@@ -1783,15 +1816,26 @@
             subjects: state.subjects,
             deletedQuizIds: state.deletedQuizIds,
             deletedSubjectIds: state.deletedSubjectIds,
-            syncDeviceAcks: state.syncDeviceAcks
+            syncDeviceAcks: state.syncDeviceAcks,
+            session: state.session,
+            activeSessionUpdatedAt: state.activeSessionUpdatedAt
           };
           state.subjects = mergedData.subjects;
           state.deletedQuizIds = mergedData.deletedQuizIds;
           state.deletedSubjectIds = mergedData.deletedSubjectIds;
           state.syncDeviceAcks = mergedData.deviceAcks;
+          state.session = repairActiveSessionQuestions(mergedData.activeSession);
+          state.activeSessionUpdatedAt = mergedData.activeSessionUpdatedAt;
           applyingRemoteSync = true;
           try {
-            await saveState();
+            await storageSet({
+              [STORAGE_KEYS.SUBJECTS]: state.subjects,
+              [STORAGE_KEYS.DELETED_QUIZ_IDS]: state.deletedQuizIds,
+              [STORAGE_KEYS.DELETED_SUBJECT_IDS]: state.deletedSubjectIds,
+              [STORAGE_KEYS.SYNC_DEVICE_ACKS]: state.syncDeviceAcks,
+              [STORAGE_KEYS.ACTIVE_SESSION]: state.session,
+              [STORAGE_KEYS.ACTIVE_SESSION_UPDATED_AT]: state.activeSessionUpdatedAt
+            });
           } catch (error) {
             Object.assign(state, previousState);
             throw error;
@@ -1868,7 +1912,10 @@
   function rerenderCurrentDataView() {
     if (!views.home.classList.contains("hidden")) renderHome();
     else if (!views.subject.classList.contains("hidden")) renderSubject();
-    else if (!views.player.classList.contains("hidden")) renderPlayer();
+    else if (!views.player.classList.contains("hidden")) {
+      if (state.session) renderPlayer();
+      else renderHome();
+    }
   }
 
   function saveState() {
@@ -1900,14 +1947,28 @@
     });
   }
 
+  function stampActiveSession(timestamp = Date.now()) {
+    if (state.session) state.session.updatedAt = timestamp;
+    state.activeSessionUpdatedAt = timestamp;
+    return timestamp;
+  }
+
   function saveActiveSession() {
-    return storageSet({ [STORAGE_KEYS.ACTIVE_SESSION]: state.session });
+    return storageSet({
+      [STORAGE_KEYS.ACTIVE_SESSION]: state.session,
+      [STORAGE_KEYS.ACTIVE_SESSION_UPDATED_AT]: state.activeSessionUpdatedAt
+    });
   }
 
   async function clearActiveSession() {
     await sessionSavePromise.catch(() => {});
-    await storageRemove(STORAGE_KEYS.ACTIVE_SESSION);
     state.session = null;
+    state.activeSessionUpdatedAt = Date.now();
+    await storageSet({
+      [STORAGE_KEYS.ACTIVE_SESSION]: null,
+      [STORAGE_KEYS.ACTIVE_SESSION_UPDATED_AT]: state.activeSessionUpdatedAt
+    });
+    scheduleAutoPush();
   }
 
   function persistSession() {
@@ -1921,7 +1982,8 @@
       [STORAGE_KEYS.SUBJECTS]: state.subjects,
       [STORAGE_KEYS.DELETED_QUIZ_IDS]: state.deletedQuizIds,
       [STORAGE_KEYS.DELETED_SUBJECT_IDS]: state.deletedSubjectIds,
-      [STORAGE_KEYS.ACTIVE_SESSION]: state.session
+      [STORAGE_KEYS.ACTIVE_SESSION]: state.session,
+      [STORAGE_KEYS.ACTIVE_SESSION_UPDATED_AT]: state.activeSessionUpdatedAt
     });
     sessionSavePromise = answerSavePromise;
     answerSavePromise.catch((error) => console.error("Unable to save answer progress:", error));
@@ -2774,6 +2836,7 @@
     };
 
     Streak.chip(0);
+    stampActiveSession();
     persistSession();
     showView("player");
     renderPlayer();
@@ -2865,7 +2928,10 @@
 
   function persistEssayDraft(session, question, immediate = false) {
     const savedToQuiz = syncSavedEssayDraft(session, question);
-    const save = () => savedToQuiz ? persistAnswerState() : persistSession();
+    const save = () => {
+      stampActiveSession();
+      return savedToQuiz ? persistAnswerState() : persistSession();
+    };
     if (essaySaveTimer) clearTimeout(essaySaveTimer);
     if (immediate) {
       essaySaveTimer = null;
@@ -3047,7 +3113,7 @@
         modelBtn.type = "button";
         modelBtn.className = "btn btn-ghost";
         modelBtn.textContent = current.modelShown ? "Hide Model Answer" : "Show Model Answer";
-        modelBtn.addEventListener("click", () => { current.modelShown = !current.modelShown; persistSession(); renderPlayer(); });
+        modelBtn.addEventListener("click", () => { current.modelShown = !current.modelShown; stampActiveSession(); persistSession(); renderPlayer(); });
         els.optionsContainer.appendChild(modelBtn);
         if (current.modelShown) renderTable();
       }
@@ -3096,6 +3162,7 @@
               session.streakIndices = [];
             }
           }
+          stampActiveSession();
           persistAnswerState();
           renderPlayer();
           if (current.type !== "essay") {
@@ -3136,6 +3203,7 @@
     const prevIndex = state.session.currentIndex;
     const direction = targetIndex === prevIndex + 1 ? 1 : targetIndex === prevIndex - 1 ? -1 : 0;
     state.session.currentIndex = targetIndex;
+    stampActiveSession();
     persistSession();
     renderPlayer();
     animateQuestionTransition(direction);
@@ -4050,7 +4118,7 @@ ${JSON.stringify(selected, null, 2)}`;
       }
       if (
         !document.hidden && state.gistId && state.githubToken &&
-        Date.now() - lastSyncAt > 30_000
+        Date.now() - lastSyncAt > 5_000
       ) syncNow();
     });
     window.addEventListener("pagehide", () => {
@@ -4589,6 +4657,11 @@ ${JSON.stringify(selected, null, 2)}`;
           state.subjects.some((subject) => subject.id === importedSession.subjectId)
         ) {
           state.session = importedSession;
+          state.activeSessionUpdatedAt = Math.max(
+            getSafeTimestamp(data?.activeSessionUpdatedAt),
+            getSafeTimestamp(importedSession.updatedAt),
+            Date.now()
+          );
           await saveActiveSession();
         }
         triggerAutoBackup();

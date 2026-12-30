@@ -20,10 +20,10 @@ QuizForge is a dual-mode academic quiz tool:
 | `theme-init.js` | Early synchronous theme initializer (reads `quizforge_theme` from `localStorage`, sets `data-theme` and `theme-color` meta). Supports `midnight`, `oled`, `nordic`, `forest`, `he-slide`, `light`. |
 | `styles.css` | Complete CSS for `quizforge.html` across all 6 themes and mobile layouts. |
 | `quizforge.js` | Core app logic: `loadStorage()`, `saveState()`, `openPendingQuizModal()`, `getLectureGroups()`, `startQuizSession()`, `renderPlayer()`, `recordQuestionAnswer()`, `finishQuizSession()`, `renderResults()`, `copyBoosterPrompt()`, `Streak` & `StreakSettings`, `triggerAutoBackup()`, `syncNow()`, `pushCloudData()`, `mergeSubjectData()`, `mergeLectureMissedMaps()`. |
-| `sync-merge.js` | `QuizForgeSyncMerge` (`mergeTimedItems`, `mergeQuizItems`, `filterTombstonedData`, `mergeTimestampMaps`, `pruneAcknowledgedTombstones`, `TOMBSTONE_RETENTION_MS` = 30 days). |
+| `sync-merge.js` | `QuizForgeSyncMerge` (`mergeTimedItems`, `mergeQuizItems`, `filterTombstonedData`, `mergeTimestampMaps`, `pruneAcknowledgedTombstones`, `mergeActiveSession`, `TOMBSTONE_RETENTION_MS` = 30 days). |
 | `app.webmanifest` | PWA manifest (`start_url: ./quizforge.html`, `display: standalone`, `portrait`, icons `192`/`512`). |
 | `index.html` | Redirect shim to `./quizforge.html`. |
-| `sw.js` | Service Worker (`quizforge-pwa-v18`) caching `APP_ASSETS` (including `./index.html`, `./theme-init.js`, `./streak-animations.css`, `./streak-animations.js`, and all `assets/sprites/.../*.png` frames + `manifest.json`) with network-first fetch fallback. |
+| `sw.js` | Service Worker (`quizforge-pwa-v19`) caching `APP_ASSETS` (including `./index.html`, `./theme-init.js`, `./streak-animations.css`, `./streak-animations.js`, and all `assets/sprites/.../*.png` frames + `manifest.json`) with network-first fetch fallback. |
 | `streak-animations.js` | `QuizForgeStreakAnimations` — Real Game Sprite Edition (Mario SMW, Hulk SNES, Spider-Man Arcade, Goku 3DS) loaded locally from `assets/sprites/` with `ctx.imageSmoothingEnabled = false` and WAAPI DOM card physics. |
 | `assets/sprites/` | Local offline transparent PNG sprite frames (`mario/`, `hulk/`, `spidey/`, `goku/`) + `manifest.json`. |
 | `streak-animations.css` | GPU-only (`transform`, `opacity`), non-blocking (`pointer-events: none`), theme-aware styles for `.qf-sk-overlay`, pixel plates, modern badges, focus edge glow, mobile safe-area offsets, and `prefers-reduced-motion`. |
@@ -56,7 +56,7 @@ QuizForge is a dual-mode academic quiz tool:
 - **`chrome.storage.local` keys**: `subjects`, `pendingQuiz`, `activeSession`, `autoBackupEnabled`, `gistId`, `githubToken`, `deletedQuizIds`, `deletedSubjectIds`, `syncDeviceAcks`, `lastSelectedSubjectId`, `oralBiologyMode`, `includeTrueFalse`.
 - **`localStorage` keys**: `quizforge_theme`, `quizforge_streak_settings`, plus JSON fallback copies of storage keys when running outside the extension (PWA/standalone mode).
 - **Auto-Backup**: `triggerAutoBackup()` calls `chrome.downloads.download` to overwrite `QuizForge/quizforge-autobackup.json` using a `Blob` object URL (revoked on completion/interruption or timeout); runs on quiz finish, subject deletion, and backup import (not per question), and pauses for the session with a toast if canceled by the browser's "Ask where to save" dialog.
-- **GitHub Gist Two-Way Sync**: `syncNow()` and `pushCloudData()` sync `quizforge-sync.json` via GitHub Gist API using `QuizForgeSyncMerge` tombstone filtering (`deletedQuizIds`, `deletedSubjectIds`, `syncDeviceAcks`, 30-day retention).
+- **GitHub Gist Two-Way Sync**: `syncNow()` and `pushCloudData()` sync `quizforge-sync.json` via GitHub Gist API using `QuizForgeSyncMerge` tombstone filtering (`deletedQuizIds`, `deletedSubjectIds`, `syncDeviceAcks`, 30-day retention) and `mergeActiveSession()` (`activeSession` + `activeSessionUpdatedAt` LWW with zero-resurrection tombstone).
 
 ## 6. How to Run & Test
 - **Chrome Extension (MV3)**: Open `chrome://extensions/`, enable Developer mode, click **Load unpacked**, select `D:\Ai Projects\QuizForge\quizforge-extension`. Open `https://aistudio.google.com/` to test toolbar injection/extraction and click the toolbar icon to open `quizforge.html`.

@@ -1,4 +1,4 @@
-const CACHE_NAME = "quizforge-pwa-v18";
+const CACHE_NAME = "quizforge-pwa-v19";
 const APP_ASSETS = [
   "./index.html",
   "./quizforge.html",

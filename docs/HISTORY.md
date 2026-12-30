@@ -431,3 +431,17 @@
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
 
+## Entry 27 — Two-Way GitHub Gist Sync for `activeSession` (`v19`)
+- **Date:** 2026-12-30
+- **Goal:** Sync `activeSession` (Resume Active Quiz) two-way via GitHub Gist with zero-resurrection tombstone timestamps (`activeSessionUpdatedAt`).
+- **Change:**
+  1. `sync-merge.js`: Added `mergeActiveSession(local, remote, mergedSubjects)` with `normalizeSessionTs()`, LWW timestamp comparison, answered-count/index tie-break, legacy non-null preservation, and deleted-subject orphan guard.
+  2. `quizforge.js`: Added `ACTIVE_SESSION_UPDATED_AT` storage key and `activeSessionUpdatedAt` state; updated `hasSyncData()`, `loadStorage()`, `createBackupPayload()`, `mergeQuizData()`, `canonicalCloudData()`, `syncNow()`, `rerenderCurrentDataView()`, `saveActiveSession()`, `clearActiveSession()`, `persistAnswerState()`, and `stampActiveSession()` on all session mutations; lowered `visibilitychange` pull throttle to `5_000` ms.
+  3. `tests/sync-merge.test.js`: Added 6 unit tests covering LWW override, discard/finish zero-resurrection, fresh-device legacy preservation, equal-timestamp tie-break, orphaned subject guard, and legacy payload compatibility.
+  4. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v19"`.
+- **Environment:** Windows PowerShell / Node.js / Playwright (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax checks, unit tests, and Playwright smoke test pass with 0 errors.
+- **Actual:** `node --check sync-merge.js quizforge.js sw.js` exited 0; `node --test tests/*.test.js` passed (11/11); `verify-quizforge.mjs` passed.
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A

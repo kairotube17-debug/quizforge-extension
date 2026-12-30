@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const {
   filterTombstonedData,
+  mergeActiveSession,
   mergeQuizItems,
   mergeTimestampMaps,
   pruneAcknowledgedTombstones,
@@ -54,3 +55,69 @@ assert.deepEqual(
 );
 
 console.log("Sync tombstone merge tests passed.");
+
+// --- mergeActiveSession tests ---
+const mergedSubjects = [{ id: "subj-1", name: "Anatomy" }];
+const makeSession = (currentIndex, answeredCount, updatedAt = 0) => ({
+  subjectId: "subj-1",
+  currentIndex,
+  updatedAt,
+  questions: Array.from({ length: 25 }, (_, i) => ({
+    q: `Q${i + 1}`,
+    selectedAnswer: i < answeredCount ? "A" : null
+  }))
+});
+
+// 1. Newer Phone Q23 (activeSessionUpdatedAt: 2000) overrides older PC Q11 (activeSessionUpdatedAt: 1000)
+const pcSession = makeSession(10, 11, 1000);
+const phoneSession = makeSession(22, 23, 2000);
+const res1 = mergeActiveSession(
+  { activeSession: pcSession, activeSessionUpdatedAt: 1000 },
+  { activeSession: phoneSession, activeSessionUpdatedAt: 2000 },
+  mergedSubjects
+);
+assert.equal(res1.activeSession?.currentIndex, 22);
+assert.equal(res1.activeSessionUpdatedAt, 2000);
+
+// 2. Discarded/finished quiz (activeSession: null, activeSessionUpdatedAt: 3000) overrides stale Q23 (2000) — zero resurrection!
+const res2 = mergeActiveSession(
+  { activeSession: null, activeSessionUpdatedAt: 3000 },
+  { activeSession: phoneSession, activeSessionUpdatedAt: 2000 },
+  mergedSubjects
+);
+assert.equal(res2.activeSession, null);
+assert.equal(res2.activeSessionUpdatedAt, 3000);
+
+// 3. Fresh empty device (activeSession: null, activeSessionUpdatedAt: 0) does NOT wipe legacy Q11 (updatedAt: 0)
+const legacyPc = makeSession(10, 11, 0);
+const res3 = mergeActiveSession(
+  { activeSession: null, activeSessionUpdatedAt: 0 },
+  { activeSession: legacyPc, activeSessionUpdatedAt: 0 },
+  mergedSubjects
+);
+assert.equal(res3.activeSession?.currentIndex, 10);
+assert.equal(res3.activeSessionUpdatedAt, 0);
+
+// 4. Equal timestamp (0 === 0) picks the session with more answered questions / higher currentIndex
+const res4 = mergeActiveSession(
+  { activeSession: makeSession(10, 11, 0), activeSessionUpdatedAt: 0 },
+  { activeSession: makeSession(22, 23, 0), activeSessionUpdatedAt: 0 },
+  mergedSubjects
+);
+assert.equal(res4.activeSession?.currentIndex, 22);
+
+// 5. Orphaned activeSession whose subjectId is deleted/missing from mergedSubjects resolves to null
+const res5 = mergeActiveSession(
+  { activeSession: { subjectId: "subj-deleted", currentIndex: 5, questions: [{ q: "Q1" }] }, activeSessionUpdatedAt: 5000 },
+  { activeSession: null, activeSessionUpdatedAt: 0 },
+  mergedSubjects
+);
+assert.equal(res5.activeSession, null);
+assert.equal(res5.activeSessionUpdatedAt, 5000);
+
+// 6. Legacy payload missing activeSession / activeSessionUpdatedAt merges cleanly without errors
+const res6 = mergeActiveSession({}, {}, mergedSubjects);
+assert.equal(res6.activeSession, null);
+assert.equal(res6.activeSessionUpdatedAt, 0);
+
+console.log("Active session merge tests passed.");
