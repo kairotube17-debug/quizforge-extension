@@ -1232,6 +1232,7 @@
         ? normalizeLectureMissedMap(subject.lectureMissed)
         : backfillLectureMissedMap(quizzes, wrongBank),
       masteredQuestions: syncMerge.normalizeTimestampMap(subject.masteredQuestions),
+      lectureMissedClearedAt: syncMerge.normalizeTimestampMap(subject.lectureMissedClearedAt),
       topicStats: subject.topicStats && typeof subject.topicStats === "object" && !Array.isArray(subject.topicStats)
         ? subject.topicStats
         : {}
@@ -1607,6 +1608,10 @@
       local.masteredQuestions,
       remote.masteredQuestions
     );
+    const lectureMissedClearedAt = syncMerge.mergeTimestampMaps(
+      local.lectureMissedClearedAt,
+      remote.lectureMissedClearedAt
+    );
     const wrongBank = mergeTimedItems(
       local.wrongBank,
       remote.wrongBank,
@@ -1619,10 +1624,14 @@
     const mergedLectureMissed = mergeLectureMissedMaps(latest.lectureMissed, earlier.lectureMissed);
     const lectureMissed = {};
     for (const [lectureKey, items] of Object.entries(mergedLectureMissed)) {
+      const normalizedKey = normalizeLectureTitle(lectureKey);
+      const clearedAt = lectureMissedClearedAt[normalizedKey];
       const kept = (Array.isArray(items) ? items : []).filter((item) => {
+        const itemUpdatedAt = getSafeTimestamp(item.updatedAt);
+        if (Number.isFinite(clearedAt) && clearedAt >= itemUpdatedAt) return false;
         const key = getLectureMissedQuestionKey(item);
         const masteredAt = masteredQuestions[key];
-        return !(Number.isFinite(masteredAt) && masteredAt >= getSafeTimestamp(item.updatedAt));
+        return !(Number.isFinite(masteredAt) && masteredAt >= itemUpdatedAt);
       });
       if (kept.length > 0) lectureMissed[lectureKey] = kept;
     }
@@ -1637,6 +1646,7 @@
       wrongBank,
       lectureMissed,
       masteredQuestions,
+      lectureMissedClearedAt,
       topicStats: mergeTopicStats(local.topicStats, remote.topicStats)
     });
   }
@@ -2594,14 +2604,24 @@
       clearBtn.textContent = "Clear";
       clearBtn.addEventListener("click", async () => {
         const previousMissed = subj.lectureMissed[lectureKey];
+        const normalizedKey = normalizeLectureTitle(lectureKey);
+        if (!subj.lectureMissedClearedAt || typeof subj.lectureMissedClearedAt !== "object" || Array.isArray(subj.lectureMissedClearedAt)) {
+          subj.lectureMissedClearedAt = {};
+        }
+        const hadPreviousClearedAt = Object.prototype.hasOwnProperty.call(subj.lectureMissedClearedAt, normalizedKey);
+        const previousClearedAt = subj.lectureMissedClearedAt[normalizedKey];
+        const clearedAt = Date.now();
         subj.lectureMissed[lectureKey] = [];
-        touchSubject(subj);
+        subj.lectureMissedClearedAt[normalizedKey] = clearedAt;
+        touchSubject(subj, clearedAt);
         try {
           await saveSubjects();
           renderSubject();
           showToast(`Cleared missed questions for ${lectureTitle}.`);
         } catch (error) {
           subj.lectureMissed[lectureKey] = previousMissed;
+          if (hadPreviousClearedAt) subj.lectureMissedClearedAt[normalizedKey] = previousClearedAt;
+          else delete subj.lectureMissedClearedAt[normalizedKey];
           showToast(`Unable to clear lecture missed questions: ${error.message}`);
         }
       });
