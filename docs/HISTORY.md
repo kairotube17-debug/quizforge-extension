@@ -445,3 +445,16 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 28 — Update Generic `buildQuizPrompt()` in `content.js`
+- **Date:** 2026-12-31
+- **Goal:** Replace generic `buildQuizPrompt(questionCount, includeTrueFalse)` in `content.js` with strict dynamic `${questionCount}` and clean conditional `includeTrueFalse` clauses while leaving Oral Biology prompts, `NEW_VARIANT_PROMPT`, and `sw.js` untouched.
+- **Change:** Updated `buildQuizPrompt()` in `content.js` (`formatRule`, `falseExplainClause`, `tfJsonNote`) with zero unintended leading whitespace.
+- **Environment:** Windows PowerShell / Node.js (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax check, Node prompt assertions, and all unit tests pass with 0 errors and 0 lines changed in Oral Biology prompts or `NEW_VARIANT_PROMPT`.
+- **Actual:** `node --check content.js` exited 0; `buildQuizPrompt(35, true)` and `(20, false)` assertions passed; `node --test tests/*.test.js` passed (11/11).
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A

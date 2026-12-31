@@ -47,27 +47,31 @@
   }
 
   function buildQuizPrompt(questionCount, includeTrueFalse) {
-    const n = Math.max(5, Math.min(60, Number(questionCount) || 35));
-    const tfRule = includeTrueFalse
+    const formatRule = includeTrueFalse
       ? "Mix ~70% 4-option multiple choice and ~30% True/False questions."
-      : "All questions must be 4-option multiple choice.";
+      : "Use 100% 4-option multiple choice questions. Do NOT include any True/False questions.";
+    const falseExplainClause = includeTrueFalse
+      ? " (and for False statements, state what is actually true)"
+      : "";
+    const tfJsonNote = includeTrueFalse
+      ? '\n(for True/False use 2 options in "o" with the correct one first).'
+      : "";
 
-    return `I am a university professor writing a final exam for my students. From the attached lecture slides (and the attached recording/transcript or focus notes, if provided), create exactly ${n} high-difficulty questions.
+    return `I am a university professor writing a final exam for my students. From the attached lecture slides (and the attached recording/transcript or focus notes, if provided), create exactly ${questionCount} high-difficulty questions.
 
 Rules:
 - Core source rule: Rely strictly on the attached slides as your primary source. Use zero external information, internet data, or outside textbooks.
-- Doctor-emphasis filter (ONLY when a recording/transcript or focus notes are attached): Scan it strictly for concepts, warnings, common mistakes, or "why" points that the doctor EXPLICITLY emphasized, repeated multiple times, or directly told students to focus on/know. Make sure those emphasized/repeated points are covered within the ${n} questions.
+- Doctor-emphasis filter (ONLY when a recording/transcript or focus notes are attached): Scan it strictly for concepts, warnings, common mistakes, or "why" points that the doctor EXPLICITLY emphasized, repeated multiple times, or directly told students to focus on/know. Make sure those emphasized/repeated points are covered within the ${questionCount} questions.
 - Strict exclusion of extras: DO NOT create questions from extra verbal additions, off-slide tangents, casual analogies, side stories, or minor facts mentioned only in passing by the doctor. Ignore all administrative talk (exam dates, grading, schedules, attendance).
-- Remaining questions: After covering the doctor-emphasized/repeated points, fill the rest of the ${n} questions with deep, high-difficulty, "between the lines" details from the attached slides. (If no transcript/notes are attached, pull all ${n} questions strictly from the slides.)
-- Style & format: Professional academic/university exam style in clear, simple, uncomplicated English. Do not ask about small text inside diagrams. Shuffle the questions; do NOT follow the slide order. ${tfRule}
+- Remaining questions: After covering the doctor-emphasized/repeated points, fill the rest of the ${questionCount} questions with deep, high-difficulty, "between the lines" details from the attached slides. (If no transcript/notes are attached, pull all ${questionCount} questions strictly from the slides.)
+- Style & format: Professional academic/university exam style in clear, simple, uncomplicated English. Do not ask about small text inside diagrams. Shuffle the questions; do NOT follow the slide order. ${formatRule}
 - Concise answers: Answers must be extremely concise (maximum 5-8 words). For slide-based facts, copy the answer verbatim as stated in the slide with no paraphrasing. If an explicitly emphasized/repeated point clarifies something not phrased verbatim on a slide, state it faithfully and concisely without fluff.
 - Fields:
   - "t": Lecture section or heading (maximum 6 words).
-  - "e": Brief explanation (1-2 short sentences) stating the exact fact proving the correct answer (and for False statements, state what is actually true). For questions drawn directly from a point the doctor emphasized/repeated beyond the exact wording of the slide, start "e" with "[Doctor emphasized] ". Keep explanations strictly grounded in the provided files.
+  - "e": Brief explanation (1-2 short sentences) stating the exact fact proving the correct answer${falseExplainClause}. For questions drawn directly from a point the doctor emphasized/repeated beyond the exact wording of the slide, start "e" with "[Doctor emphasized] ". Keep explanations strictly grounded in the provided files.
 - Keep "no explanations or definitions in parentheses" strictly enforced inside "q" and "o".
 - Output ONLY a raw valid JSON array with no extra text:
-[{"q": "question text", "o": ["exact correct answer", "plausible distractor 1", "plausible distractor 2", "plausible distractor 3"], "t": "Lecture heading", "e": "Brief explanation"}]
-(for True/False use 2 options in "o" with the correct one first).`;
+[{"q": "question text", "o": ["exact correct answer", "plausible distractor 1", "plausible distractor 2", "plausible distractor 3"], "t": "Lecture heading", "e": "Brief explanation"}]${tfJsonNote}`;
   }
 
   function buildOralBiologySinglePrompt(addComparison) {
