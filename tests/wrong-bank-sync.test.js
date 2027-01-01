@@ -135,3 +135,114 @@ test("4. retry mode sets question.lectureMasteryStreak/lectureGraduated and Retr
     "resultsRetryWrongBtn should use retry when tracked without lectureKey, and practice for pure untracked drills"
   );
 });
+
+function loadPruneHelper() {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const src = fs.readFileSync(path.join(__dirname, "..", "quizforge.js"), "utf8");
+  const start = src.indexOf("function pruneOrphanedWrongQuestions(");
+  const end = src.indexOf("function appendUniqueLectureMissedQuestion(");
+  assert.ok(start !== -1 && end !== -1, "pruneOrphanedWrongQuestions should exist in quizforge.js");
+  const fnCode = src.slice(start, end);
+  return new Function(
+    "normalizeLectureTitle",
+    "cleanLectureTitle",
+    "repairTrueFalseItem",
+    "getWrongBankQuestionId",
+    "getLectureMissedQuestionKey",
+    "normalizeQuestionText",
+    "stripTfPrefix",
+    `${fnCode}; return pruneOrphanedWrongQuestions;`
+  )(
+    (v) => normalize(v),
+    (v) => String(v ?? "").trim(),
+    (v) => v,
+    getWrongBankQuestionId,
+    getLectureMissedQuestionKey,
+    normalize,
+    stripTfPrefix
+  );
+}
+
+test("5. Deleting a quiz removes unique questions from wrongBank and lectureMissed and stamps masteredQuestions", () => {
+  const pruneOrphanedWrongQuestions = loadPruneHelper();
+  const qKeep = { q: "Surviving question?", o: ["A", "B", "C", "D"], a: 0, type: "mcq" };
+  const qDeleted = { q: "Deleted quiz unique question?", o: ["X", "Y", "Z", "W"], a: 1, type: "mcq" };
+  const tDelete = 5000;
+
+  const subject = {
+    quizzes: [{ id: "q1", title: "Lecture 1", questions: [qKeep] }],
+    wrongBank: [
+      { ...qKeep, streak: 1, updatedAt: 1000 },
+      { ...qDeleted, streak: 0, updatedAt: 1000 }
+    ],
+    lectureMissed: {
+      "lecture 1": [{ ...qKeep, streak: 1, updatedAt: 1000 }],
+      "lecture 2": [{ ...qDeleted, streak: 0, updatedAt: 1000 }]
+    },
+    masteredQuestions: {}
+  };
+
+  const { subject: next, removedWrongCount, removedMissedCount } = pruneOrphanedWrongQuestions(subject, tDelete);
+  assert.equal(removedWrongCount, 1);
+  assert.equal(removedMissedCount, 1);
+  assert.equal(next.wrongBank.length, 1);
+  assert.equal(next.wrongBank[0].q, qKeep.q);
+  assert.equal(next.lectureMissed["lecture 2"], undefined);
+  assert.equal(next.masteredQuestions[getWrongBankQuestionId(qDeleted)], tDelete);
+  assert.equal(next.masteredQuestions[getWrongBankQuestionId(qKeep)], undefined);
+
+  // Sync merge with stale remote holding the deleted orphan must NOT resurrect it
+  const staleRemote = {
+    wrongBank: [{ ...qDeleted, streak: 2, updatedAt: 4000 }],
+    lectureMissed: { "lecture 2": [{ ...qDeleted, streak: 2, updatedAt: 4000 }] },
+    masteredQuestions: {}
+  };
+  const merged = mergeWithMastered(next, staleRemote);
+  assert.equal(merged.wrongBank.length, 1);
+  assert.equal(merged.lectureMissed["lecture 2"], undefined);
+});
+
+test("6. Shared question in another surviving quiz is kept and NOT tombstoned", () => {
+  const pruneOrphanedWrongQuestions = loadPruneHelper();
+  const shared = { q: "Shared question?", o: ["A", "B", "C", "D"], a: 0, type: "mcq" };
+  const tDelete = 5000;
+
+  const subject = {
+    quizzes: [{ id: "q2", title: "Lecture 2", questions: [shared] }],
+    wrongBank: [{ ...shared, streak: 1, updatedAt: 1000 }],
+    lectureMissed: { "lecture 1": [{ ...shared, streak: 1, updatedAt: 1000 }] },
+    masteredQuestions: {}
+  };
+
+  const { subject: next, removedWrongCount, removedMissedCount } = pruneOrphanedWrongQuestions(subject, tDelete);
+  assert.equal(removedWrongCount, 0);
+  assert.equal(removedMissedCount, 1);
+  assert.equal(next.wrongBank.length, 1);
+  assert.equal(next.masteredQuestions[getWrongBankQuestionId(shared)], undefined);
+});
+
+test("7. Retroactive cleanup keeps T/F prefix variants and shuffled MCQ options", () => {
+  const pruneOrphanedWrongQuestions = loadPruneHelper();
+  const survivingMcq = { q: "Bur color?", o: ["Yellow", "Red", "Green", "Black"], type: "mcq" };
+  const survivingShuffled = { q: "Bur color?", o: ["Black", "Green", "Red", "Yellow"], type: "mcq" };
+  const survivingTf = { q: "True/False: Enamel is the hardest tissue.", o: ["True", "False"], type: "tf" };
+  const survivingTfNoPrefix = { q: "Enamel is the hardest tissue.", o: ["False", "True"], type: "tf" };
+  const orphan = { q: "Ghost from deleted lecture?", o: ["1", "2", "3", "4"], type: "mcq" };
+
+  const subject = {
+    quizzes: [{ id: "q1", title: "Lecture 6", questions: [survivingMcq, survivingTf] }],
+    wrongBank: [
+      { ...survivingShuffled, updatedAt: 1000 },
+      { ...survivingTfNoPrefix, updatedAt: 1000 },
+      { ...orphan, updatedAt: 1000 }
+    ],
+    lectureMissed: {},
+    masteredQuestions: {}
+  };
+
+  const { subject: next, removedWrongCount } = pruneOrphanedWrongQuestions(subject, 6000);
+  assert.equal(removedWrongCount, 1);
+  assert.equal(next.wrongBank.length, 2);
+  assert.equal(next.masteredQuestions[getWrongBankQuestionId(orphan)], 6000);
+});

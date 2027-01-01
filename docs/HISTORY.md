@@ -544,3 +544,20 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+## Entry 34 — Prune Orphaned `wrongBank` Items on Quiz Delete & Load (`v24`)
+- **Date:** 2027-01-01
+- **Goal:** Remove orphaned ghost questions from `subject.wrongBank` when deleting a quiz and retroactively clean existing orphans (e.g. Operative showing 56 instead of 34) without resurrection during GitHub Gist sync.
+- **Change:**
+  1. `quizforge.js`: Added pure helper `pruneOrphanedWrongQuestions(subject, now = Date.now())` using normalized `repairTrueFalseItem()` keys (`getWrongBankQuestionId`, `getLectureMissedQuestionKey`, and text fallback when `o.length === 0`). Preserves questions still existing in any surviving quiz, and stamps removed orphan keys in `masteredQuestions` to prevent Gist sync resurrection.
+  2. `quizforge.js` (`renderSubject` delete handler): Replaced partial `lectureMissed`-only pruning with `pruneOrphanedWrongQuestions()`, and updated the toast to show removed wrong-bank count when `removedWrongCount > 0`.
+  3. `quizforge.js` (`loadStorage`): Added retroactive cleanup after deduplication, logging removed counts via `console.info(...)` and calling `saveState()` when orphans are removed so tombstones propagate to GitHub Gist.
+  4. `tests/wrong-bank-sync.test.js`: Added tests #5, #6, and #7 covering unique deletion + tombstone sync resistance, shared question preservation, and T/F prefix / shuffled MCQ option preservation.
+  5. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v24"`.
+- **Environment:** Windows PowerShell / Node.js (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax check and all unit tests pass; zero changes to `content.js`; zero secrets.
+- **Actual:** `node --check quizforge.js sync-merge.js sw.js` exited 0; `node --test tests/*.test.js` passed (14/14). Playwright Chromium is not installed on this machine (`D:\DevCache\ms-playwright\chromium_headless_shell-1255`), so browser smoke check was skipped.
+- **Root Cause:** Quiz deletion previously pruned `subject.lectureMissed[groupKey]` only and never pruned `subject.wrongBank`, leaving orphaned questions from deleted quizzes.
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A

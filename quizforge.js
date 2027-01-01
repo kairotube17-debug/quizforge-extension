@@ -933,6 +933,112 @@
     return normalizeQuestionText(stripTfPrefix(item.q));
   }
 
+  function pruneOrphanedWrongQuestions(subject, now = Date.now()) {
+    const safeSubject = subject || {};
+    const quizzes = Array.isArray(safeSubject.quizzes) ? safeSubject.quizzes : [];
+    const survivingWrongKeys = new Set();
+    const survivingMissedKeys = new Set();
+    const survivingTextKeys = new Set();
+    const groupKeysByLectureKey = new Map();
+    const groupTextKeysByLectureKey = new Map();
+
+    for (const quiz of quizzes) {
+      const groupKey = normalizeLectureTitle(cleanLectureTitle(quiz?.title));
+      if (!groupKeysByLectureKey.has(groupKey)) {
+        groupKeysByLectureKey.set(groupKey, new Set());
+        groupTextKeysByLectureKey.set(groupKey, new Set());
+      }
+      const groupKeys = groupKeysByLectureKey.get(groupKey);
+      const groupTextKeys = groupTextKeysByLectureKey.get(groupKey);
+      for (const rawQ of Array.isArray(quiz?.questions) ? quiz.questions : []) {
+        const repaired = repairTrueFalseItem(rawQ);
+        const wrongKey = getWrongBankQuestionId(repaired);
+        const missedKey = getLectureMissedQuestionKey(repaired);
+        const textKey = normalizeQuestionText(stripTfPrefix(repaired?.q));
+        survivingWrongKeys.add(wrongKey);
+        survivingMissedKeys.add(missedKey);
+        if (textKey) survivingTextKeys.add(textKey);
+        groupKeys.add(missedKey);
+        if (textKey) groupTextKeys.add(textKey);
+      }
+    }
+
+    const nextMasteredQuestions = { ...(safeSubject.masteredQuestions || {}) };
+    const stampOrphan = (item) => {
+      const wrongKey = getWrongBankQuestionId(item);
+      const missedKey = getLectureMissedQuestionKey(item);
+      if (wrongKey) nextMasteredQuestions[wrongKey] = now;
+      if (missedKey) nextMasteredQuestions[missedKey] = now;
+    };
+
+    const rawWrongBank = Array.isArray(safeSubject.wrongBank) ? safeSubject.wrongBank : [];
+    const nextWrongBank = [];
+    let removedWrongCount = 0;
+    for (const rawItem of rawWrongBank) {
+      const item = repairTrueFalseItem(rawItem);
+      const wrongKey = getWrongBankQuestionId(item);
+      const textKey = normalizeQuestionText(stripTfPrefix(item?.q));
+      const hasEmptyOptions = Array.isArray(item?.o) && item.o.length === 0;
+      const keep = survivingWrongKeys.has(wrongKey) ||
+        (hasEmptyOptions && Boolean(textKey) && survivingTextKeys.has(textKey));
+      if (keep) {
+        nextWrongBank.push(rawItem);
+      } else {
+        removedWrongCount++;
+        stampOrphan(item);
+      }
+    }
+
+    const nextLectureMissed = {};
+    let removedMissedCount = 0;
+    for (const [rawGroupKey, rawItems] of Object.entries(safeSubject.lectureMissed || {})) {
+      const groupKey = normalizeLectureTitle(rawGroupKey);
+      const items = Array.isArray(rawItems) ? rawItems : [];
+      const groupKeys = groupKeysByLectureKey.get(groupKey);
+      const groupTextKeys = groupTextKeysByLectureKey.get(groupKey);
+      const kept = [];
+      for (const rawItem of items) {
+        const item = repairTrueFalseItem(rawItem);
+        const wrongKey = getWrongBankQuestionId(item);
+        const missedKey = getLectureMissedQuestionKey(item);
+        const textKey = normalizeQuestionText(stripTfPrefix(item?.q));
+        const hasEmptyOptions = Array.isArray(item?.o) && item.o.length === 0;
+        const keepInGroup = Boolean(groupKeys) && (
+          groupKeys.has(missedKey) ||
+          (hasEmptyOptions && Boolean(textKey) && groupTextKeys.has(textKey))
+        );
+        if (keepInGroup) {
+          kept.push(rawItem);
+        } else {
+          removedMissedCount++;
+          const existsInSubject = survivingWrongKeys.has(wrongKey) ||
+            survivingMissedKeys.has(missedKey) ||
+            (hasEmptyOptions && Boolean(textKey) && survivingTextKeys.has(textKey));
+          if (!existsInSubject) {
+            stampOrphan(item);
+          }
+        }
+      }
+      if (kept.length > 0) nextLectureMissed[groupKey] = kept;
+    }
+
+    if (removedWrongCount === 0 && removedMissedCount === 0) {
+      return { subject: safeSubject, removedWrongCount: 0, removedMissedCount: 0 };
+    }
+
+    return {
+      subject: {
+        ...safeSubject,
+        wrongBank: nextWrongBank,
+        lectureMissed: nextLectureMissed,
+        masteredQuestions: nextMasteredQuestions,
+        updatedAt: now
+      },
+      removedWrongCount,
+      removedMissedCount
+    };
+  }
+
   function appendUniqueLectureMissedQuestion(items, item) {
     const normalized = normalizeLectureMissedQuestion(item);
     if (!normalized) return;
@@ -1514,6 +1620,24 @@
         lectureMissed: nextLectureMissed
       };
     });
+    let totalRemovedOrphanWrong = 0;
+    let totalRemovedOrphanMissed = 0;
+    let prunedSubjectCount = 0;
+    const orphanCleanupNow = Date.now();
+    state.subjects = state.subjects.map((subject) => {
+      const hasWrongBank = Array.isArray(subject.wrongBank) && subject.wrongBank.length > 0;
+      const hasLectureMissed = Object.keys(subject.lectureMissed || {}).length > 0;
+      if (!hasWrongBank && !hasLectureMissed) return subject;
+      const result = pruneOrphanedWrongQuestions(subject, orphanCleanupNow);
+      if (result.removedWrongCount > 0 || result.removedMissedCount > 0) {
+        totalRemovedOrphanWrong += result.removedWrongCount;
+        totalRemovedOrphanMissed += result.removedMissedCount;
+        prunedSubjectCount++;
+        return result.subject;
+      }
+      return subject;
+    });
+    const totalRemovedOrphans = totalRemovedOrphanWrong + totalRemovedOrphanMissed;
     const needsTombstoneFilter = state.subjects.length !== normalizedSubjects.length ||
       state.subjects.some((subject, index) => subject.quizzes.length !== normalizedSubjects[index]?.quizzes.length);
     state.pendingQuiz = data.pendingQuiz || null;
@@ -1540,9 +1664,17 @@
     if (collapsedDuplicates > 0) {
       console.info(`QuizForge: collapsed ${collapsedDuplicates} duplicate wrongBank/lectureMissed ${collapsedDuplicates === 1 ? "entry" : "entries"} during loadStorage().`);
     }
-    if (needsLectureMissedBackfill || needsTfRepair || collapsedDuplicates > 0) {
+    if (totalRemovedOrphans > 0) {
+      console.info(`QuizForge: pruned ${totalRemovedOrphanWrong} orphaned wrongBank and ${totalRemovedOrphanMissed} orphaned lectureMissed entries across ${prunedSubjectCount} subject(s).`);
+    }
+    if (needsLectureMissedBackfill || needsTfRepair || collapsedDuplicates > 0 || totalRemovedOrphans > 0) {
       await storageSet({ [STORAGE_KEYS.SUBJECTS]: state.subjects }).catch((error) => {
         console.error("Unable to save per-lecture missed-question migration:", error);
+      });
+    }
+    if (totalRemovedOrphans > 0) {
+      await saveState().catch((error) => {
+        console.error("Unable to propagate orphaned wrongBank cleanup:", error);
       });
     }
     if (needsTombstoneFilter || needsLectureMissedBackfill || needsTfRepair || collapsedDuplicates > 0) {
@@ -2632,36 +2764,16 @@
           deletedSubjectIds: state.deletedSubjectIds
         };
         state.deletedQuizIds = { ...state.deletedQuizIds, [quizId]: deletedAt };
+        let removedWrongCount = 0;
         state.subjects = state.subjects.map((subject) => {
           if (subject.id !== subj.id) return subject;
           const remainingQuizzes = subject.quizzes.filter((item) => getQuizStorageId(item) !== quizId);
-          const groupKey = normalizeLectureTitle(cleanLectureTitle(quiz.title));
-          const nextLectureMissed = { ...(subject.lectureMissed || {}) };
-          if (Object.prototype.hasOwnProperty.call(nextLectureMissed, groupKey)) {
-            const remainingGroupQuizzes = remainingQuizzes.filter(
-              (item) => normalizeLectureTitle(cleanLectureTitle(item.title)) === groupKey
-            );
-            if (remainingGroupQuizzes.length === 0) {
-              delete nextLectureMissed[groupKey];
-            } else {
-              const remainingKeys = new Set(
-                remainingGroupQuizzes.flatMap((item) =>
-                  (item.questions || []).map((q) => getLectureMissedQuestionKey(q))
-                )
-              );
-              const pruned = (nextLectureMissed[groupKey] || []).filter((item) =>
-                remainingKeys.has(getLectureMissedQuestionKey(item))
-              );
-              if (pruned.length === 0) delete nextLectureMissed[groupKey];
-              else nextLectureMissed[groupKey] = pruned;
-            }
-          }
-          return {
-            ...subject,
-            quizzes: remainingQuizzes,
-            lectureMissed: nextLectureMissed,
-            updatedAt: deletedAt
-          };
+          const result = pruneOrphanedWrongQuestions(
+            { ...subject, quizzes: remainingQuizzes, updatedAt: deletedAt },
+            deletedAt
+          );
+          removedWrongCount = result.removedWrongCount;
+          return result.subject;
         });
         try {
           await saveState();
@@ -2672,7 +2784,10 @@
           return;
         }
         renderSubject();
-        showToast(`Deleted "${quiz.title}".`);
+        const removedSuffix = removedWrongCount > 0
+          ? ` (removed ${removedWrongCount} wrong-bank ${removedWrongCount === 1 ? "question" : "questions"})`
+          : "";
+        showToast(`Deleted "${quiz.title}"${removedSuffix}.`);
         syncAfterDeletion();
       });
 
