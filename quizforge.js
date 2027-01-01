@@ -7,6 +7,7 @@
   const isExtension = typeof chrome !== "undefined" && !!(chrome.storage && chrome.storage.local);
   const parseQuizJson = globalThis.QuizForgeParser.parseQuizJson;
   const syncMerge = globalThis.QuizForgeSyncMerge;
+  const coreState = globalThis.QuizForgeCoreState;
 
   function stripTfPrefix(text) {
     return String(text ?? "").replace(/^(?:true\s*(?:or|\/)\s*false|t\s*\/\s*f)\s*[:\-–—.]\s*/i, "");
@@ -1542,6 +1543,40 @@
     return session;
   }
 
+  function getCoreStateHelpers() {
+    return {
+      getQuizId: getQuizStorageId,
+      getSafeTimestamp,
+      stripTfPrefix,
+      normalizeQuestionText,
+      cleanLectureTitle,
+      normalizeLectureTitle,
+      repairTrueFalseItem,
+      getWrongBankQuestionId,
+      getLectureMissedQuestionKey
+    };
+  }
+
+  const PRE_MIGRATION_SNAPSHOT_KEY = "quizforge_last_good_snapshot";
+
+  function createPreMigrationSnapshot(snapshotData) {
+    try {
+      if (typeof window === "undefined" || !window.localStorage) return;
+      if (window.localStorage.getItem(PRE_MIGRATION_SNAPSHOT_KEY) !== null) return;
+      const safeSnapshot = {
+        createdAt: Date.now(),
+        subjects: Array.isArray(snapshotData?.subjects) ? snapshotData.subjects : [],
+        activeSession: snapshotData?.activeSession || null,
+        activeSessionUpdatedAt: getSafeTimestamp(snapshotData?.activeSessionUpdatedAt),
+        deletedQuizIds: snapshotData?.deletedQuizIds || {},
+        deletedSubjectIds: snapshotData?.deletedSubjectIds || {}
+      };
+      window.localStorage.setItem(PRE_MIGRATION_SNAPSHOT_KEY, JSON.stringify(safeSnapshot));
+    } catch {
+      // Never block startup if localStorage is unavailable or over quota.
+    }
+  }
+
   async function loadStorage() {
     const data = await storageGet([
       STORAGE_KEYS.SUBJECTS,
@@ -1623,24 +1658,42 @@
         lectureMissed: nextLectureMissed
       };
     });
-    let totalRemovedOrphanWrong = 0;
-    let totalRemovedOrphanMissed = 0;
-    let prunedSubjectCount = 0;
+    const rawActiveSession = data[STORAGE_KEYS.ACTIVE_SESSION];
+    const repairedCandidateSession = rawActiveSession && Array.isArray(rawActiveSession.questions) && rawActiveSession.questions.length > 0
+      ? repairActiveSessionQuestions(rawActiveSession)
+      : null;
+    const rawActiveSessionUpdatedAt = Math.max(
+      getSafeTimestamp(data[STORAGE_KEYS.ACTIVE_SESSION_UPDATED_AT]),
+      getSafeTimestamp(repairedCandidateSession?.updatedAt)
+    );
+    const preReconcileSnapshot = {
+      subjects: state.subjects,
+      activeSession: repairedCandidateSession,
+      activeSessionUpdatedAt: rawActiveSessionUpdatedAt,
+      deletedQuizIds: state.deletedQuizIds,
+      deletedSubjectIds: state.deletedSubjectIds
+    };
     const orphanCleanupNow = Date.now();
-    state.subjects = state.subjects.map((subject) => {
-      const hasWrongBank = Array.isArray(subject.wrongBank) && subject.wrongBank.length > 0;
-      const hasLectureMissed = Object.keys(subject.lectureMissed || {}).length > 0;
-      if (!hasWrongBank && !hasLectureMissed) return subject;
-      const result = pruneOrphanedWrongQuestions(subject, orphanCleanupNow);
-      if (result.removedWrongCount > 0 || result.removedMissedCount > 0) {
-        totalRemovedOrphanWrong += result.removedWrongCount;
-        totalRemovedOrphanMissed += result.removedMissedCount;
-        prunedSubjectCount++;
-        return result.subject;
-      }
-      return subject;
-    });
+    const reconciled = coreState.reconcileAppState(
+      {
+        subjects: state.subjects,
+        deletedQuizIds: state.deletedQuizIds,
+        deletedSubjectIds: state.deletedSubjectIds,
+        activeSession: repairedCandidateSession,
+        activeSessionUpdatedAt: rawActiveSessionUpdatedAt
+      },
+      getCoreStateHelpers(),
+      { now: orphanCleanupNow, stampTombstones: true }
+    );
+    const totalRemovedOrphanWrong = reconciled.stats.removedWrongCount;
+    const totalRemovedOrphanMissed = reconciled.stats.removedMissedCount;
     const totalRemovedOrphans = totalRemovedOrphanWrong + totalRemovedOrphanMissed;
+    const clearedOrphanedSession = reconciled.stats.clearedSession;
+    const hadAutomaticCleanup = clearedOrphanedSession || totalRemovedOrphans > 0;
+    if (hadAutomaticCleanup) {
+      createPreMigrationSnapshot(preReconcileSnapshot);
+    }
+    state.subjects = reconciled.subjects;
     const needsTombstoneFilter = state.subjects.length !== normalizedSubjects.length ||
       state.subjects.some((subject, index) => subject.quizzes.length !== normalizedSubjects[index]?.quizzes.length);
     state.pendingQuiz = data.pendingQuiz || null;
@@ -1652,35 +1705,36 @@
         console.error("Unable to initialize auto-backup setting:", error);
       });
     }
-    const activeSession = data[STORAGE_KEYS.ACTIVE_SESSION];
-    state.session = activeSession && Array.isArray(activeSession.questions) && activeSession.questions.length > 0 &&
-      state.subjects.some((subject) => subject.id === activeSession.subjectId)
-      ? repairActiveSessionQuestions(activeSession)
-      : null;
-    state.activeSessionUpdatedAt = Math.max(
-      getSafeTimestamp(data[STORAGE_KEYS.ACTIVE_SESSION_UPDATED_AT]),
-      getSafeTimestamp(state.session?.updatedAt)
-    );
-    if (activeSession && !state.session) {
-      storageRemove(STORAGE_KEYS.ACTIVE_SESSION).catch(() => {});
-    }
+    state.session = reconciled.activeSession;
+    state.activeSessionUpdatedAt = reconciled.activeSessionUpdatedAt;
     if (collapsedDuplicates > 0) {
       console.info(`QuizForge: collapsed ${collapsedDuplicates} duplicate wrongBank/lectureMissed ${collapsedDuplicates === 1 ? "entry" : "entries"} during loadStorage().`);
     }
-    if (totalRemovedOrphans > 0) {
-      console.info(`QuizForge: pruned ${totalRemovedOrphanWrong} orphaned wrongBank and ${totalRemovedOrphanMissed} orphaned lectureMissed entries across ${prunedSubjectCount} subject(s).`);
+    if (hadAutomaticCleanup) {
+      console.info(
+        `QuizForge: reconciled state on load (clearedSession=${clearedOrphanedSession}, removedWrong=${totalRemovedOrphanWrong}, removedMissed=${totalRemovedOrphanMissed}).`
+      );
+      await storageSet({
+        [STORAGE_KEYS.SUBJECTS]: state.subjects,
+        [STORAGE_KEYS.DELETED_QUIZ_IDS]: state.deletedQuizIds,
+        [STORAGE_KEYS.DELETED_SUBJECT_IDS]: state.deletedSubjectIds,
+        [STORAGE_KEYS.ACTIVE_SESSION]: state.session,
+        [STORAGE_KEYS.ACTIVE_SESSION_UPDATED_AT]: state.activeSessionUpdatedAt
+      }).catch((error) => {
+        console.error("Unable to persist reconciled state:", error);
+      });
+      await saveState().catch((error) => {
+        console.error("Unable to propagate reconciled state cleanup:", error);
+      });
+    } else if (rawActiveSession && !state.session) {
+      await storageRemove(STORAGE_KEYS.ACTIVE_SESSION).catch(() => {});
     }
-    if (needsLectureMissedBackfill || needsTfRepair || collapsedDuplicates > 0 || totalRemovedOrphans > 0) {
+    if (!hadAutomaticCleanup && (needsLectureMissedBackfill || needsTfRepair || collapsedDuplicates > 0)) {
       await storageSet({ [STORAGE_KEYS.SUBJECTS]: state.subjects }).catch((error) => {
         console.error("Unable to save per-lecture missed-question migration:", error);
       });
     }
-    if (totalRemovedOrphans > 0) {
-      await saveState().catch((error) => {
-        console.error("Unable to propagate orphaned wrongBank cleanup:", error);
-      });
-    }
-    if (needsTombstoneFilter || needsLectureMissedBackfill || needsTfRepair || collapsedDuplicates > 0) {
+    if (!hadAutomaticCleanup && (needsTombstoneFilter || needsLectureMissedBackfill || needsTfRepair || collapsedDuplicates > 0)) {
       await saveState().catch((error) => {
         console.error("Unable to apply saved deletion tombstones:", error);
       });
@@ -1808,15 +1862,32 @@
       else subjects[index] = mergeSubjectData(subjects[index], subject, deletedQuizIds);
     }
     const mergedSubjects = syncMerge.filterTombstonedData(subjects, deletedSubjectIds, deletedQuizIds);
-    const mergedSession = syncMerge.mergeActiveSession(local, remote, mergedSubjects);
+    const mergedSession = syncMerge.mergeActiveSession(
+      local,
+      remote,
+      mergedSubjects,
+      deletedSubjectIds,
+      deletedQuizIds
+    );
+    const reconciled = coreState.reconcileAppState(
+      {
+        subjects: mergedSubjects,
+        deletedQuizIds,
+        deletedSubjectIds,
+        activeSession: mergedSession.activeSession,
+        activeSessionUpdatedAt: mergedSession.activeSessionUpdatedAt
+      },
+      getCoreStateHelpers(),
+      { stampTombstones: false }
+    );
     return {
       version: Math.max(Number(local?.version) || 1, Number(remote?.version) || 1),
       deletedQuizIds,
       deletedSubjectIds,
       deviceAcks,
-      subjects: mergedSubjects,
-      activeSession: mergedSession.activeSession,
-      activeSessionUpdatedAt: mergedSession.activeSessionUpdatedAt
+      subjects: reconciled.subjects,
+      activeSession: reconciled.activeSession,
+      activeSessionUpdatedAt: reconciled.activeSessionUpdatedAt
     };
   }
 
@@ -2499,7 +2570,9 @@
         const previousState = {
           subjects: state.subjects,
           deletedQuizIds: state.deletedQuizIds,
-          deletedSubjectIds: state.deletedSubjectIds
+          deletedSubjectIds: state.deletedSubjectIds,
+          session: state.session,
+          activeSessionUpdatedAt: state.activeSessionUpdatedAt
         };
         state.deletedSubjectIds = { ...state.deletedSubjectIds, [subj.id]: deletedAt };
         for (const quiz of subj.quizzes || []) {
@@ -2508,8 +2581,27 @@
             [getQuizStorageId(quiz)]: deletedAt
           };
         }
-        state.subjects = state.subjects.filter((s) => s.id !== subj.id);
+        const reconciled = coreState.reconcileAppState(
+          {
+            subjects: state.subjects.filter((s) => s.id !== subj.id),
+            deletedQuizIds: state.deletedQuizIds,
+            deletedSubjectIds: state.deletedSubjectIds,
+            activeSession: state.session,
+            activeSessionUpdatedAt: state.activeSessionUpdatedAt
+          },
+          getCoreStateHelpers(),
+          { now: deletedAt, stampTombstones: true }
+        );
+        state.subjects = reconciled.subjects;
+        state.session = reconciled.activeSession;
+        state.activeSessionUpdatedAt = reconciled.activeSessionUpdatedAt;
         try {
+          if (reconciled.stats.clearedSession) {
+            await storageSet({
+              [STORAGE_KEYS.ACTIVE_SESSION]: null,
+              [STORAGE_KEYS.ACTIVE_SESSION_UPDATED_AT]: state.activeSessionUpdatedAt
+            });
+          }
           await saveState();
         } catch (error) {
           Object.assign(state, previousState);
@@ -2519,7 +2611,8 @@
         }
         if (removedWrongBank) triggerAutoBackup();
         renderHome();
-        showToast(`Deleted "${subj.name}".`);
+        const sessionSuffix = reconciled.stats.clearedSession ? " (closed active session)" : "";
+        showToast(`Deleted "${subj.name}"${sessionSuffix}.`);
         syncAfterDeletion();
       });
 
@@ -2765,21 +2858,38 @@
         const previousState = {
           subjects: state.subjects,
           deletedQuizIds: state.deletedQuizIds,
-          deletedSubjectIds: state.deletedSubjectIds
+          deletedSubjectIds: state.deletedSubjectIds,
+          session: state.session,
+          activeSessionUpdatedAt: state.activeSessionUpdatedAt
         };
         state.deletedQuizIds = { ...state.deletedQuizIds, [quizId]: deletedAt };
-        let removedWrongCount = 0;
-        state.subjects = state.subjects.map((subject) => {
+        const nextSubjects = state.subjects.map((subject) => {
           if (subject.id !== subj.id) return subject;
           const remainingQuizzes = subject.quizzes.filter((item) => getQuizStorageId(item) !== quizId);
-          const result = pruneOrphanedWrongQuestions(
-            { ...subject, quizzes: remainingQuizzes, updatedAt: deletedAt },
-            deletedAt
-          );
-          removedWrongCount = result.removedWrongCount;
-          return result.subject;
+          return { ...subject, quizzes: remainingQuizzes, updatedAt: deletedAt };
         });
+        const reconciled = coreState.reconcileAppState(
+          {
+            subjects: nextSubjects,
+            deletedQuizIds: state.deletedQuizIds,
+            deletedSubjectIds: state.deletedSubjectIds,
+            activeSession: state.session,
+            activeSessionUpdatedAt: state.activeSessionUpdatedAt
+          },
+          getCoreStateHelpers(),
+          { now: deletedAt, stampTombstones: true }
+        );
+        state.subjects = reconciled.subjects;
+        state.session = reconciled.activeSession;
+        state.activeSessionUpdatedAt = reconciled.activeSessionUpdatedAt;
+        const removedWrongCount = reconciled.stats.removedWrongCount;
         try {
+          if (reconciled.stats.clearedSession) {
+            await storageSet({
+              [STORAGE_KEYS.ACTIVE_SESSION]: null,
+              [STORAGE_KEYS.ACTIVE_SESSION_UPDATED_AT]: state.activeSessionUpdatedAt
+            });
+          }
           await saveState();
         } catch (error) {
           Object.assign(state, previousState);
@@ -2788,10 +2898,13 @@
           return;
         }
         renderSubject();
-        const removedSuffix = removedWrongCount > 0
-          ? ` (removed ${removedWrongCount} wrong-bank ${removedWrongCount === 1 ? "question" : "questions"})`
-          : "";
-        showToast(`Deleted "${quiz.title}"${removedSuffix}.`);
+        const details = [];
+        if (reconciled.stats.clearedSession) details.push("closed active session");
+        if (removedWrongCount > 0) {
+          details.push(`removed ${removedWrongCount} wrong-bank ${removedWrongCount === 1 ? "question" : "questions"}`);
+        }
+        const suffix = details.length > 0 ? ` (${details.join(", ")})` : "";
+        showToast(`Deleted "${quiz.title}"${suffix}.`);
         syncAfterDeletion();
       });
 
@@ -2873,13 +2986,40 @@
           });
         }
 
+        const previousSubjects = state.subjects;
+        const previousSession = state.session;
+        const previousSessionUpdatedAt = state.activeSessionUpdatedAt;
         touchSubject(subj, clearedAt);
+        const reconciled = coreState.reconcileAppState(
+          {
+            subjects: state.subjects,
+            deletedQuizIds: state.deletedQuizIds,
+            deletedSubjectIds: state.deletedSubjectIds,
+            activeSession: state.session,
+            activeSessionUpdatedAt: state.activeSessionUpdatedAt
+          },
+          getCoreStateHelpers(),
+          { now: clearedAt, stampTombstones: true }
+        );
+        state.subjects = reconciled.subjects;
+        state.session = reconciled.activeSession;
+        state.activeSessionUpdatedAt = reconciled.activeSessionUpdatedAt;
         try {
+          if (reconciled.stats.clearedSession) {
+            await storageSet({
+              [STORAGE_KEYS.ACTIVE_SESSION]: null,
+              [STORAGE_KEYS.ACTIVE_SESSION_UPDATED_AT]: state.activeSessionUpdatedAt
+            });
+          }
           await saveSubjects();
           renderSubject();
-          showToast(`Cleared missed questions for ${lectureTitle}.`);
+          const clearedSuffix = reconciled.stats.clearedSession ? " (closed active session)" : "";
+          showToast(`Cleared missed questions for ${lectureTitle}${clearedSuffix}.`);
           syncAfterDeletion();
         } catch (error) {
+          state.subjects = previousSubjects;
+          state.session = previousSession;
+          state.activeSessionUpdatedAt = previousSessionUpdatedAt;
           subj.lectureMissed[lectureKey] = previousMissed;
           subj.wrongBank = previousWrongBank;
           subj.masteredQuestions = previousMasteredQuestions;

@@ -1,4 +1,4 @@
-const CACHE_NAME = "quizforge-pwa-v25";
+const CACHE_NAME = "quizforge-pwa-v26";
 const APP_ASSETS = [
   "./index.html",
   "./quizforge.html",
@@ -8,6 +8,7 @@ const APP_ASSETS = [
   "./streak-animations.js",
   "./quizforge.js",
   "./sync-merge.js",
+  "./core-state.js",
   "./parser.js",
   "./app.webmanifest",
   "./icons/icon-192.png",

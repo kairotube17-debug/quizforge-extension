@@ -578,3 +578,22 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 36 — Single `reconcileAppState` Gate (`core-state.js`) & Orphaned `activeSession` Fix (`v26`)
+- **Date:** 2027-01-01
+- **Goal:** Eliminate zombie state bugs (orphaned `activeSession` such as deleted `Lecture 10`, drifting `wrongBank`/`lectureMissed`, and resurrection during sync) structurally via a single pure, deterministic, idempotent reconciler gate (`core-state.js`).
+- **Change:**
+  1. `core-state.js`: Created pure UMD/IIFE module exposing `QuizForgeCoreState` (`isActiveSessionValid`, `reconcileAppState`) enforcing 4 invariants: (1) tombstone filtering for `deletedSubjectIds`/`deletedQuizIds`, (2) surviving-quiz membership for `wrongBank`/`lectureMissed` (stamping `masteredQuestions` only when `stampTombstones: true`), (3) no resurrection from `masteredQuestions`, and (4) `activeSession` integrity across `subjectId`, `quizId`, `retry`, and `lecture-missed` modes (bumping `activeSessionUpdatedAt` only when actually clearing an invalid session for idempotence).
+  2. `quizforge.html`: Loaded `core-state.js` directly after `sync-merge.js` and before `quizforge.js`.
+  3. `sync-merge.js`: Extended `mergeActiveSession(local, remote, mergedSubjects = [], deletedSubjectIds = {}, deletedQuizIds = {})` to validate winners via `globalThis.QuizForgeCoreState.isActiveSessionValid` (with backward-compatible optional trailing args).
+  4. `quizforge.js`: Routed `loadStorage()`, `deleteQuiz`, `deleteSubject`, lecture `Clear`, and `mergeQuizData()` through `coreState.reconcileAppState()`, added one-time local `createPreMigrationSnapshot()` (`quizforge_last_good_snapshot`, never synced/uploaded), persisted cleared `activeSession`/`activeSessionUpdatedAt`, and showed clear toast feedback when closing an active session. Kept `pruneOrphanedWrongQuestions()`, `syncNow()`'s `!file.truncated` -> `raw_url` (`cache: "no-store"`), minified `pushCloudData()`, and sanitized `Sync Error` reporting intact.
+  5. `tests/core-invariants.test.js`: Added 8 tests covering `Lecture 10` deletion, subject deletion, `loadStorage` orphan cleanup, `mergeActiveSession` newer-timestamp rejection, surviving-quiz/shared/mastered pruning, idempotence, legacy payload compatibility, and `retry`/`lecture-missed` session invalidation.
+  6. `sw.js`: Added `./core-state.js` to `APP_ASSETS` and bumped `CACHE_NAME` to `"quizforge-pwa-v26"`.
+- **Environment:** Windows PowerShell / Node.js v26.13.0 (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax checks and all unit tests pass; zero changes to `content.js`, `streak-animations.*`, `styles.css`; zero secrets.
+- **Actual:** `node --check core-state.js sync-merge.js quizforge.js sw.js` exited 0; `node --test tests/*.test.js` passed (23/23).
+- **Root Cause:** State mutations previously updated disjoint subsets of `quizzes`, `wrongBank`, `lectureMissed`, `masteredQuestions`, and `activeSession`, allowing deleted-quiz sessions and stale entries to survive or resurrect across sync.
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A

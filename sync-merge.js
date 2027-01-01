@@ -103,7 +103,7 @@
     return count;
   }
 
-  function mergeActiveSession(local, remote, mergedSubjects = []) {
+  function mergeActiveSession(local, remote, mergedSubjects = [], deletedSubjectIds = {}, deletedQuizIds = {}) {
     const localSession = local?.activeSession &&
       typeof local.activeSession === "object" &&
       Array.isArray(local.activeSession.questions) &&
@@ -157,15 +157,25 @@
       }
     }
 
-    if (
-      winner.activeSession &&
-      Array.isArray(mergedSubjects) &&
-      !mergedSubjects.some((s) => s && s.id === winner.activeSession.subjectId)
-    ) {
-      return {
-        activeSession: null,
-        activeSessionUpdatedAt: winner.activeSessionUpdatedAt
-      };
+    const coreState = globalThis.QuizForgeCoreState || (typeof require === "function"
+      ? (() => { try { return require("./core-state.js"); } catch { return null; } })()
+      : null);
+    if (winner.activeSession) {
+      const valid = coreState && typeof coreState.isActiveSessionValid === "function"
+        ? coreState.isActiveSessionValid(
+            winner.activeSession,
+            mergedSubjects,
+            deletedSubjectIds,
+            deletedQuizIds,
+            { getQuizId }
+          )
+        : !Array.isArray(mergedSubjects) || mergedSubjects.some((s) => s && s.id === winner.activeSession.subjectId);
+      if (!valid) {
+        return {
+          activeSession: null,
+          activeSessionUpdatedAt: winner.activeSessionUpdatedAt
+        };
+      }
     }
 
     return {
