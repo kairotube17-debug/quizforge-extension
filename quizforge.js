@@ -933,7 +933,7 @@
     return normalizeQuestionText(stripTfPrefix(item.q));
   }
 
-  function pruneOrphanedWrongQuestions(subject, now = Date.now()) {
+  function pruneOrphanedWrongQuestions(subject, now = Date.now(), { stampTombstones = true } = {}) {
     const safeSubject = subject || {};
     const quizzes = Array.isArray(safeSubject.quizzes) ? safeSubject.quizzes : [];
     const survivingWrongKeys = new Set();
@@ -963,8 +963,11 @@
       }
     }
 
-    const nextMasteredQuestions = { ...(safeSubject.masteredQuestions || {}) };
+    const nextMasteredQuestions = stampTombstones
+      ? { ...(safeSubject.masteredQuestions || {}) }
+      : (safeSubject.masteredQuestions || {});
     const stampOrphan = (item) => {
+      if (!stampTombstones) return;
       const wrongKey = getWrongBankQuestionId(item);
       const missedKey = getLectureMissedQuestionKey(item);
       if (wrongKey) nextMasteredQuestions[wrongKey] = now;
@@ -978,7 +981,7 @@
       const item = repairTrueFalseItem(rawItem);
       const wrongKey = getWrongBankQuestionId(item);
       const textKey = normalizeQuestionText(stripTfPrefix(item?.q));
-      const hasEmptyOptions = Array.isArray(item?.o) && item.o.length === 0;
+      const hasEmptyOptions = !Array.isArray(item?.o) || item.o.length === 0;
       const keep = survivingWrongKeys.has(wrongKey) ||
         (hasEmptyOptions && Boolean(textKey) && survivingTextKeys.has(textKey));
       if (keep) {
@@ -1002,7 +1005,7 @@
         const wrongKey = getWrongBankQuestionId(item);
         const missedKey = getLectureMissedQuestionKey(item);
         const textKey = normalizeQuestionText(stripTfPrefix(item?.q));
-        const hasEmptyOptions = Array.isArray(item?.o) && item.o.length === 0;
+        const hasEmptyOptions = !Array.isArray(item?.o) || item.o.length === 0;
         const keepInGroup = Boolean(groupKeys) && (
           groupKeys.has(missedKey) ||
           (hasEmptyOptions && Boolean(textKey) && groupTextKeys.has(textKey))
@@ -1032,7 +1035,7 @@
         wrongBank: nextWrongBank,
         lectureMissed: nextLectureMissed,
         masteredQuestions: nextMasteredQuestions,
-        updatedAt: now
+        ...(stampTombstones ? { updatedAt: now } : {})
       },
       removedWrongCount,
       removedMissedCount
@@ -1768,7 +1771,7 @@
       if (kept.length > 0) lectureMissed[lectureKey] = kept;
     }
 
-    return normalizeSubject({
+    const mergedSubject = normalizeSubject({
       ...base,
       id: local.id || remote.id,
       name: latest.name || local.name || remote.name,
@@ -1781,6 +1784,7 @@
       lectureMissedClearedAt,
       topicStats: mergeTopicStats(local.topicStats, remote.topicStats)
     });
+    return pruneOrphanedWrongQuestions(mergedSubject, 0, { stampTombstones: false }).subject;
   }
 
   function mergeQuizData(local, remote) {
@@ -2821,7 +2825,9 @@
       clearBtn.className = "btn btn-ghost btn-sm lecture-missed-clear";
       clearBtn.textContent = "Clear";
       clearBtn.addEventListener("click", async () => {
-        const previousMissed = subj.lectureMissed[lectureKey];
+        const previousMissed = Array.isArray(subj.lectureMissed[lectureKey]) ? subj.lectureMissed[lectureKey] : [];
+        const previousWrongBank = Array.isArray(subj.wrongBank) ? [...subj.wrongBank] : [];
+        const previousMasteredQuestions = { ...(subj.masteredQuestions || {}) };
         const normalizedKey = normalizeLectureTitle(lectureKey);
         if (!subj.lectureMissedClearedAt || typeof subj.lectureMissedClearedAt !== "object" || Array.isArray(subj.lectureMissedClearedAt)) {
           subj.lectureMissedClearedAt = {};
@@ -2829,15 +2835,54 @@
         const hadPreviousClearedAt = Object.prototype.hasOwnProperty.call(subj.lectureMissedClearedAt, normalizedKey);
         const previousClearedAt = subj.lectureMissedClearedAt[normalizedKey];
         const clearedAt = Date.now();
-        subj.lectureMissed[lectureKey] = [];
+        delete subj.lectureMissed[lectureKey];
         subj.lectureMissedClearedAt[normalizedKey] = clearedAt;
+
+        const remainingMissedKeys = new Set();
+        for (const [otherKey, otherItems] of Object.entries(subj.lectureMissed || {})) {
+          if (normalizeLectureTitle(otherKey) === normalizedKey) continue;
+          for (const otherItem of Array.isArray(otherItems) ? otherItems : []) {
+            remainingMissedKeys.add(getWrongBankQuestionId(repairTrueFalseItem(otherItem)));
+            remainingMissedKeys.add(getLectureMissedQuestionKey(repairTrueFalseItem(otherItem)));
+          }
+        }
+        const keysToRemove = new Set();
+        if (!subj.masteredQuestions || typeof subj.masteredQuestions !== "object" || Array.isArray(subj.masteredQuestions)) {
+          subj.masteredQuestions = {};
+        }
+        for (const clearedItem of previousMissed) {
+          const repaired = repairTrueFalseItem(clearedItem);
+          const wrongKey = getWrongBankQuestionId(repaired);
+          const missedKey = getLectureMissedQuestionKey(repaired);
+          if (!remainingMissedKeys.has(wrongKey) && !remainingMissedKeys.has(missedKey)) {
+            if (wrongKey) {
+              keysToRemove.add(wrongKey);
+              subj.masteredQuestions[wrongKey] = clearedAt;
+            }
+            if (missedKey) {
+              keysToRemove.add(missedKey);
+              subj.masteredQuestions[missedKey] = clearedAt;
+            }
+          }
+        }
+        if (keysToRemove.size > 0) {
+          subj.wrongBank = previousWrongBank.filter((item) => {
+            const repaired = repairTrueFalseItem(item);
+            return !keysToRemove.has(getWrongBankQuestionId(repaired)) &&
+              !keysToRemove.has(getLectureMissedQuestionKey(repaired));
+          });
+        }
+
         touchSubject(subj, clearedAt);
         try {
           await saveSubjects();
           renderSubject();
           showToast(`Cleared missed questions for ${lectureTitle}.`);
+          syncAfterDeletion();
         } catch (error) {
           subj.lectureMissed[lectureKey] = previousMissed;
+          subj.wrongBank = previousWrongBank;
+          subj.masteredQuestions = previousMasteredQuestions;
           if (hadPreviousClearedAt) subj.lectureMissedClearedAt[normalizedKey] = previousClearedAt;
           else delete subj.lectureMissedClearedAt[normalizedKey];
           showToast(`Unable to clear lecture missed questions: ${error.message}`);

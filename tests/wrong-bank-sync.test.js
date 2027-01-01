@@ -246,3 +246,37 @@ test("7. Retroactive cleanup keeps T/F prefix variants and shuffled MCQ options"
   assert.equal(next.wrongBank.length, 2);
   assert.equal(next.masteredQuestions[getWrongBankQuestionId(orphan)], 6000);
 });
+
+test("8. mergeSubjectData post-merge prune blocks deleted-quiz orphans even when remote updatedAt is newer, preserves new remote quiz, and is deterministic", () => {
+  const pruneOrphanedWrongQuestions = loadPruneHelper();
+  const qSurviving = { q: "Surviving question?", o: ["A", "B", "C", "D"], type: "mcq" };
+  const qDeleted = { q: "Deleted quiz ghost?", o: ["X", "Y", "Z", "W"], type: "mcq" };
+  const qNewRemote = { q: "Brand new remote quiz Q?", o: ["1", "2", "3", "4"], type: "mcq" };
+
+  // Simulated merged subject AFTER syncMerge.mergeQuizItems excluded deleted quiz
+  const mergedBeforePrune = {
+    quizzes: [
+      { id: "q-keep", title: "Lecture 1", questions: [qSurviving] },
+      { id: "q-new-remote", title: "Lecture 9", questions: [qNewRemote] }
+    ],
+    wrongBank: [
+      { ...qSurviving, streak: 1, updatedAt: 1000 },
+      { ...qDeleted, streak: 0, updatedAt: 999999 }, // newer than any tombstone!
+      { ...qNewRemote, streak: 0, updatedAt: 5000 }
+    ],
+    lectureMissed: {
+      "lecture 1": [{ ...qSurviving, streak: 1, updatedAt: 1000 }],
+      "lecture 9": [{ ...qNewRemote, streak: 0, updatedAt: 5000 }]
+    },
+    masteredQuestions: { [getWrongBankQuestionId(qDeleted)]: 2000 },
+    updatedAt: 5000
+  };
+
+  const pass1 = pruneOrphanedWrongQuestions(mergedBeforePrune, 0, { stampTombstones: false }).subject;
+  const pass2 = pruneOrphanedWrongQuestions(pass1, 0, { stampTombstones: false }).subject;
+  assert.equal(pass1.wrongBank.length, 2);
+  assert.deepEqual(pass1.wrongBank.map((i) => i.q), [qSurviving.q, qNewRemote.q]);
+  assert.equal(pass1.updatedAt, 5000, "stampTombstones: false must not mutate updatedAt");
+  assert.equal(pass1.masteredQuestions[getWrongBankQuestionId(qDeleted)], 2000);
+  assert.deepEqual(pass1, pass2, "post-merge prune must be deterministic");
+});

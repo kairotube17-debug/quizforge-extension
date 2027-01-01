@@ -561,3 +561,20 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+## Entry 35 — Enforce Surviving-Quiz Invariant in `mergeSubjectData()` & Sync Lecture `Clear` (`v25`)
+- **Date:** 2027-01-01
+- **Goal:** Guarantee that only questions belonging to currently existing quizzes (`subject.quizzes`) can exist in `wrongBank`/`lectureMissed` after Gist sync merges, and make the lecture `Clear` button also remove matching items from `wrongBank` with `masteredQuestions` tombstones.
+- **Change:**
+  1. `quizforge.js` (`pruneOrphanedWrongQuestions`): Added `{ stampTombstones = true }` option so post-merge pruning does not mutate `updatedAt` or `masteredQuestions`.
+  2. `quizforge.js` (`mergeSubjectData`): Ran `pruneOrphanedWrongQuestions(mergedSubject, 0, { stampTombstones: false }).subject` after merging `quizzes`, `wrongBank`, `lectureMissed`, and `masteredQuestions` — blocking deleted-quiz orphans even when remote `updatedAt` is newer while preserving brand-new remote quizzes and keeping sync deterministic.
+  3. `quizforge.js` (lecture `Clear` button handler): Deleted `subj.lectureMissed[lectureKey]`, removed matching items from `subj.wrongBank` (unless still present in another lecture's `lectureMissed`), stamped `masteredQuestions` with `clearedAt`, preserved rollback on failure, and called `syncAfterDeletion()`.
+  4. `tests/wrong-bank-sync.test.js`: Added test #8 covering post-merge orphan blocking with newer remote `updatedAt`, new remote quiz preservation, and determinism.
+  5. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v25"`.
+- **Environment:** Windows PowerShell / Node.js (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax check and all unit tests pass; zero changes to `content.js`; zero secrets.
+- **Actual:** `node --check quizforge.js sync-merge.js sw.js` exited 0; `node --test tests/*.test.js` passed (15/15).
+- **Root Cause:** `mergeSubjectData()` previously did not prune orphans after merging `quizzes`, and the lecture `Clear` button only cleared `lectureMissed` without removing matching items from `wrongBank` or stamping `masteredQuestions`.
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A
