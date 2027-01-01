@@ -629,7 +629,12 @@
   let applyingRemoteSync = false;
   let syncPromise = null;
   let syncAgainRequested = false;
+  let syncBackoffUntil = 0;
   let lastSyncAt = 0;
+  const DEVICE_ACK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+  const RATE_LIMIT_MIN_MS = 15_000;
+  const RATE_LIMIT_MAX_MS = 300_000;
+  const RATE_LIMIT_DEFAULT_MS = 60_000;
   let handlingHistoryPop = false;
   const expandedLectureKeys = new Set();
 
@@ -1927,6 +1932,58 @@
     };
   }
 
+  function canonicalContentOnly(data) {
+    const canonical = canonicalCloudData(data);
+    return {
+      version: canonical.version,
+      subjects: canonical.subjects,
+      deletedQuizIds: canonical.deletedQuizIds,
+      deletedSubjectIds: canonical.deletedSubjectIds,
+      activeSession: canonical.activeSession,
+      activeSessionUpdatedAt: canonical.activeSessionUpdatedAt
+    };
+  }
+
+  function getRateLimitDelayMs(response) {
+    const retryAfter = response?.headers?.get?.("Retry-After");
+    if (retryAfter) {
+      const asSeconds = Number(retryAfter);
+      if (Number.isFinite(asSeconds) && asSeconds >= 0) {
+        return Math.min(RATE_LIMIT_MAX_MS, Math.max(RATE_LIMIT_MIN_MS, asSeconds * 1000));
+      }
+      const asDateMs = Date.parse(retryAfter);
+      if (Number.isFinite(asDateMs)) {
+        return Math.min(RATE_LIMIT_MAX_MS, Math.max(RATE_LIMIT_MIN_MS, asDateMs - Date.now()));
+      }
+    }
+    const remaining = response?.headers?.get?.("x-ratelimit-remaining");
+    const resetSec = Number(response?.headers?.get?.("x-ratelimit-reset"));
+    if (remaining === "0" && Number.isFinite(resetSec) && resetSec > 0) {
+      const deltaMs = resetSec * 1000 - Date.now();
+      return Math.min(RATE_LIMIT_MAX_MS, Math.max(RATE_LIMIT_MIN_MS, deltaMs));
+    }
+    return RATE_LIMIT_DEFAULT_MS;
+  }
+
+  async function parseGitHubError(response, fallbackPrefix) {
+    let detail = "";
+    try {
+      const json = await response.json();
+      if (json && typeof json.message === "string") {
+        detail = sanitizeSyncErrorMessage(json.message).slice(0, 140);
+      }
+    } catch {
+      // Ignore non-JSON error body
+    }
+    const suffix = detail ? `: ${detail}` : ".";
+    const error = new Error(`${fallbackPrefix} (${response.status})${suffix}`);
+    error.status = response.status;
+    error.retryAfterMs = (response.status === 403 || response.status === 429)
+      ? getRateLimitDelayMs(response)
+      : 0;
+    return error;
+  }
+
   function stableStringify(value) {
     if (Array.isArray(value)) {
       return `[${value.map((item) => (item === undefined || typeof item === "function" || typeof item === "symbol" ? "null" : stableStringify(item))).join(",")}]`;
@@ -1953,7 +2010,7 @@
   function setCloudSyncStatus(status, errorMessage = "") {
     els.cloudSyncStatus.textContent = status;
     els.cloudSyncStatus.dataset.status = status.toLowerCase().replace(/\s+/g, "-");
-    if (status === "Sync Error") {
+    if (status === "Sync Error" || status === "Rate Limited") {
       lastSyncError = sanitizeSyncErrorMessage(errorMessage || lastSyncError || "Unknown sync error");
       els.cloudSyncStatus.title = lastSyncError;
     } else {
@@ -1981,13 +2038,22 @@
         }
       })
     });
-    if (!response.ok) throw new Error(`GitHub Gist update failed (${response.status}).`);
+    if (!response.ok) throw await parseGitHubError(response, "GitHub Gist update failed");
   }
 
   async function syncNow(options = {}) {
     const manual = Boolean(options && typeof options === "object" && options.manual);
     if (!state.gistId || !state.githubToken) {
       setCloudSyncStatus("Local Only");
+      return false;
+    }
+    if (Date.now() < syncBackoffUntil) {
+      if (manual) {
+        const secs = Math.max(1, Math.ceil((syncBackoffUntil - Date.now()) / 1000));
+        const msg = `GitHub rate limit — retry in ${secs}s`;
+        setCloudSyncStatus("Rate Limited", msg);
+        showToast(msg);
+      }
       return false;
     }
     if (syncPromise) {
@@ -1998,12 +2064,13 @@
     const githubToken = state.githubToken;
 
     syncPromise = (async () => {
+      let lastSyncSucceeded = false;
       setCloudSyncStatus("Syncing...");
       try {
         const response = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}`, {
           headers: getCloudSyncHeaders(githubToken)
         });
-        if (!response.ok) throw new Error(`GitHub Gist fetch failed (${response.status}).`);
+        if (!response.ok) throw await parseGitHubError(response, "GitHub Gist fetch failed");
         const gist = await response.json();
         const file = gist.files?.["quizforge-sync.json"];
         const fetchRawGistFile = async (rawUrlString) => {
@@ -2040,9 +2107,6 @@
           }
         }
         const syncTime = Date.now();
-        state.syncDeviceAcks = syncMerge.mergeTimestampMaps(state.syncDeviceAcks, {
-          [state.syncClientId]: syncTime
-        });
         const localData = {
           version: 1,
           subjects: state.subjects,
@@ -2059,10 +2123,22 @@
         mergedData.deletedSubjectIds = syncMerge.pruneAcknowledgedTombstones(
           mergedData.deletedSubjectIds, mergedData.deviceAcks, syncTime
         );
-        const localString = stableStringify(canonicalCloudData(localData));
-        const mergedString = stableStringify(canonicalCloudData(mergedData));
-        const remoteString = stableStringify(canonicalCloudData(remoteData));
-        if (mergedString !== localString) {
+        const localContentString = stableStringify(canonicalContentOnly(localData));
+        const mergedContentString = stableStringify(canonicalContentOnly(mergedData));
+        const remoteContentString = stableStringify(canonicalContentOnly(remoteData));
+        const hasTombstones = Object.keys(mergedData.deletedQuizIds).length > 0 ||
+          Object.keys(mergedData.deletedSubjectIds).length > 0;
+        const remoteAck = Number(remoteData?.deviceAcks?.[state.syncClientId]) || 0;
+        const needsAckUpdate = hasTombstones && (!remoteAck || (syncTime - remoteAck > DEVICE_ACK_INTERVAL_MS));
+        const contentChanged = mergedContentString !== remoteContentString;
+        const shouldPush = contentChanged || needsAckUpdate;
+        if (shouldPush) {
+          mergedData.deviceAcks = syncMerge.mergeTimestampMaps(mergedData.deviceAcks, {
+            [state.syncClientId]: syncTime
+          });
+          state.syncDeviceAcks = mergedData.deviceAcks;
+        }
+        if (mergedContentString !== localContentString) {
           const previousState = {
             subjects: state.subjects,
             deletedQuizIds: state.deletedQuizIds,
@@ -2094,7 +2170,7 @@
             applyingRemoteSync = false;
           }
           rerenderCurrentDataView();
-        } else {
+        } else if (shouldPush) {
           state.deletedQuizIds = mergedData.deletedQuizIds;
           state.deletedSubjectIds = mergedData.deletedSubjectIds;
           state.syncDeviceAcks = mergedData.deviceAcks;
@@ -2109,22 +2185,36 @@
             applyingRemoteSync = false;
           }
         }
-        if (mergedString !== remoteString) await pushCloudData(mergedData, gistId, githubToken);
+        if (shouldPush) await pushCloudData(mergedData, gistId, githubToken);
+        syncBackoffUntil = 0;
+        lastSyncSucceeded = true;
         lastSyncAt = Date.now();
         setCloudSyncStatus("Synced");
         return true;
       } catch (error) {
         const message = sanitizeSyncErrorMessage(error?.message || "Unknown sync error");
         lastSyncError = message;
+        syncAgainRequested = false;
+        if (error?.retryAfterMs > 0) {
+          syncBackoffUntil = Date.now() + error.retryAfterMs;
+          if (autoPushTimer) {
+            clearTimeout(autoPushTimer);
+            autoPushTimer = null;
+          }
+          const secs = Math.max(1, Math.ceil(error.retryAfterMs / 1000));
+          setCloudSyncStatus("Rate Limited", `GitHub rate limit — retry in ${secs}s`);
+          if (manual) showToast(`GitHub rate limit — retry in ${secs}s`);
+        } else {
+          setCloudSyncStatus("Sync Error", message);
+          if (manual) showToast(`Sync failed: ${message}`);
+        }
         console.error("QuizForge sync error:", message);
-        setCloudSyncStatus("Sync Error", message);
-        if (manual) showToast(`Sync failed: ${message}`);
         return false;
       } finally {
         syncPromise = null;
-        if (syncAgainRequested) {
+        if (syncAgainRequested && lastSyncSucceeded && Date.now() >= syncBackoffUntil) {
           syncAgainRequested = false;
-          setTimeout(() => syncNow(), 0);
+          setTimeout(() => syncNow(), 1500);
         }
       }
     })();
@@ -2140,10 +2230,11 @@
     autoPushTimer = setTimeout(() => {
       autoPushTimer = null;
       syncNow();
-    }, 2500);
+    }, 15_000);
   }
 
   async function saveCloudSyncSettings() {
+    syncBackoffUntil = 0;
     state.gistId = els.gistIdInput.value.trim();
     state.githubToken = els.githubTokenInput.value.trim();
     try {
@@ -4543,7 +4634,7 @@ ${JSON.stringify(selected, null, 2)}`;
       }
       if (
         !document.hidden && state.gistId && state.githubToken &&
-        Date.now() - lastSyncAt > 5_000
+        Date.now() - lastSyncAt > 15_000
       ) syncNow();
     });
     window.addEventListener("pagehide", () => {

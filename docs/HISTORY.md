@@ -613,3 +613,22 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 38 — Stop GitHub Gist `403` Rate-Limit Flood & `deviceAcks`-Only `PATCH` Loop (`v28`)
+- **Date:** 2027-01-01
+- **Goal:** Eliminate repeated `GitHub Gist update failed (403)` secondary rate-limit errors caused by `deviceAcks`-only `PATCH` uploads, unbounded `setTimeout(syncNow, 0)` retries on error, and aggressive `2500ms` auto-push debounce.
+- **Change:**
+  1. `quizforge.js`: Added `syncBackoffUntil` circuit breaker, `getRateLimitDelayMs(response)` (`Retry-After`, `x-ratelimit-reset`, clamped `[15s, 300s]`, default `60s`), and `parseGitHubError(response, fallbackPrefix)` attaching `.status` and `.retryAfterMs` with sanitized message (truncated to 140 chars).
+  2. `quizforge.js`: Added `canonicalContentOnly(data)` excluding `deviceAcks`. `syncNow()` now only bumps `syncDeviceAcks` and calls `pushCloudData()` when actual content changed or when tombstones exist and the remote ack is missing or older than 6 hours.
+  3. `quizforge.js`: On `403`/`429`, sets `syncBackoffUntil`, clears `autoPushTimer`, shows `"Rate Limited"` status with retry countdown tooltip/toast, and clears `syncAgainRequested` so failures never immediately re-fire. Resets `syncBackoffUntil` on successful sync or `saveCloudSyncSettings()`. In `finally`, only retries after `1500ms` if `lastSyncSucceeded && Date.now() >= syncBackoffUntil`.
+  4. `quizforge.js`: Increased `scheduleAutoPush()` debounce and `visibilitychange` pull throttle from `2500ms`/`5000ms` to `15_000ms`. Local `activeSession` storage format untouched.
+  5. `tests/sync-merge.test.js`: Added tests verifying `canonicalContentOnly()` ignores `deviceAcks`-only diffs, detects `activeSession` changes, and `getRateLimitDelayMs()` parses headers safely.
+  6. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v28"`.
+- **Environment:** Windows PowerShell / Node.js (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** All syntax checks and unit tests pass; zero changes to `content.js`, `styles.css`, or `streak-animations.*`.
+- **Actual:** `node --check core-state.js sync-merge.js quizforge.js sw.js` exited 0; `node --test tests/*.test.js` passed (24/24).
+- **Root Cause:** Unconditional `syncDeviceAcks` timestamp bump before `mergedString !== remoteString` made every sync look dirty (~500 KB+ `PATCH`), compounded by `2500ms` debounce and zero-delay retry on `403`/`429`.
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A

@@ -177,3 +177,81 @@ console.log("Active session merge tests passed.");
   assert.deepStrictEqual(JSON.parse(minified), samplePayload);
   console.log("Truncated Gist raw_url & minified payload tests passed.");
 }
+
+// Verify canonicalContentOnly ignores deviceAcks-only diffs & getRateLimitDelayMs parses headers safely
+{
+  const fs = require("fs");
+  const path = require("path");
+  const quizforgeSrc = fs.readFileSync(path.join(__dirname, "..", "quizforge.js"), "utf8");
+
+  assert.ok(quizforgeSrc.includes("function canonicalContentOnly(data)"), "canonicalContentOnly should exist in quizforge.js");
+  assert.ok(quizforgeSrc.includes("let syncBackoffUntil = 0;"), "syncBackoffUntil circuit breaker should exist");
+  assert.ok(quizforgeSrc.includes("15_000"), "scheduleAutoPush / visibilitychange throttle should use 15_000 ms");
+
+  const canonicalMatch = quizforgeSrc.match(/function canonicalContentOnly\(data\)\s*\{[\s\S]*?\n  \}/);
+  const stableMatch = quizforgeSrc.match(/function stableStringify\(value\)\s*\{[\s\S]*?\n  \}/);
+  const delayMatch = quizforgeSrc.match(/function getRateLimitDelayMs\(response\)\s*\{[\s\S]*?\n  \}/);
+  assert.ok(canonicalMatch && stableMatch && delayMatch, "helpers should be extractable from quizforge.js");
+
+  const stubCanonicalCloudData = (data) => ({
+    version: Number(data?.version) || 1,
+    subjects: data?.subjects || [],
+    deletedQuizIds: data?.deletedQuizIds || {},
+    deletedSubjectIds: data?.deletedSubjectIds || {},
+    deviceAcks: data?.deviceAcks || {},
+    activeSession: data?.activeSession || null,
+    activeSessionUpdatedAt: Number(data?.activeSessionUpdatedAt) || 0
+  });
+  const canonicalContentOnly = new Function("canonicalCloudData", "return " + canonicalMatch[0])(stubCanonicalCloudData);
+  const stableStringify = new Function("return " + stableMatch[0])();
+  const getRateLimitDelayMs = new Function(
+    "RATE_LIMIT_MIN_MS",
+    "RATE_LIMIT_MAX_MS",
+    "RATE_LIMIT_DEFAULT_MS",
+    "return " + delayMatch[0]
+  )(15_000, 300_000, 60_000);
+
+  // 1. Differing only in deviceAcks timestamps yields equal canonicalContentOnly strings
+  const payloadA = {
+    version: 1,
+    subjects: [{ id: "s1", name: "Operative", quizzes: [{ id: "q1", title: "L1" }] }],
+    deletedQuizIds: {},
+    deletedSubjectIds: {},
+    deviceAcks: { clientA: 1000 },
+    activeSession: { subjectId: "s1", currentIndex: 22, questions: [{ q: "Q1" }] },
+    activeSessionUpdatedAt: 2000
+  };
+  const payloadB = {
+    ...payloadA,
+    deviceAcks: { clientA: 999999, clientB: 500000 }
+  };
+  assert.strictEqual(
+    stableStringify(canonicalContentOnly(payloadA)),
+    stableStringify(canonicalContentOnly(payloadB)),
+    "deviceAcks-only difference must NOT trigger a PATCH upload"
+  );
+
+  // 2. Real change in activeSession (Q23 -> Q24) yields different canonicalContentOnly strings
+  const payloadC = {
+    ...payloadA,
+    activeSession: { subjectId: "s1", currentIndex: 23, questions: [{ q: "Q1" }] },
+    activeSessionUpdatedAt: 3000
+  };
+  assert.notStrictEqual(
+    stableStringify(canonicalContentOnly(payloadA)),
+    stableStringify(canonicalContentOnly(payloadC)),
+    "activeSession change must trigger a PATCH upload"
+  );
+
+  // 3. Rate-limit backoff helper parses Retry-After, x-ratelimit-reset, and defaults safely
+  const mockResp = (headersMap) => ({ headers: { get: (k) => headersMap[k] ?? null } });
+  assert.strictEqual(getRateLimitDelayMs(mockResp({ "Retry-After": "90" })), 90_000);
+  assert.strictEqual(getRateLimitDelayMs(mockResp({ "Retry-After": "5" })), 15_000, "should clamp minimum to 15s");
+  assert.strictEqual(getRateLimitDelayMs(mockResp({ "Retry-After": "999" })), 300_000, "should clamp maximum to 300s");
+  const resetFutureSec = String(Math.floor((Date.now() + 45_000) / 1000));
+  const resetDelay = getRateLimitDelayMs(mockResp({ "x-ratelimit-remaining": "0", "x-ratelimit-reset": resetFutureSec }));
+  assert.ok(resetDelay >= 15_000 && resetDelay <= 60_000, `expected reset delay in [15s, 60s], got ${resetDelay}`);
+  assert.strictEqual(getRateLimitDelayMs(mockResp({})), 60_000, "should default to 60_000 ms");
+
+  console.log("canonicalContentOnly & rate-limit backoff tests passed.");
+}
