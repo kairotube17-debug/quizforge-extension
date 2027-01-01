@@ -307,7 +307,17 @@ SELF-CHECK
 - Counts match exactly: 40 MCQ, 20 T/F (10 True / 10 False), 3 comparisons.`.trim();
   }
 
-  function buildOperativePrompt() {
+  function buildOperativePrompt(includeTrueFalse = true) {
+    const tfStepLine = includeTrueFalse
+      ? '- 4 True or False (use 2 options in "o": ["True", "False"] or ["False", "True"] with the correct one first)'
+      : "- 0 True or False (do NOT include any True/False questions; replace those 4 with 4 extra 4-option MCQ definition or EXCEPT/NOT questions)";
+    const tfOutputNote = includeTrueFalse
+      ? '\n(for True/False use 2 options in "o" with the correct one first).'
+      : "";
+    const optionsFieldLine = includeTrueFalse
+      ? '- "o": Array of options with the exact correct answer FIRST (4 options for MCQ, 2 options ["True","False"] or ["False","True"] for True/False). Do NOT put "a.", "b.", "c.", "d." prefixes inside "o".'
+      : '- "o": Array of 4 options with the exact correct answer FIRST. Do NOT put "a.", "b.", "c.", "d." prefixes inside "o".';
+
     return `# ROLE
 You are Dr. Hanan Soliman, writing the MCQ section of her Operative Dentistry exam on the attached lecture. The goal is questions a student cannot tell apart from her real ones.
 
@@ -367,7 +377,7 @@ Write at least 20 questions from A and B. Cover the whole lecture, not only its 
 - 8 definition -> term
 - 4 short direct ("The ideal ... is:")
 - 4 numbers / units
-- 4 True or False (use 2 options in "o": ["True", "False"] or ["False", "True"] with the correct one first)
+${tfStepLine}
 - 3 EXCEPT / NOT
 - 3 Why / How
 - 3 short clinical scenarios (age, tooth, complaint)
@@ -387,12 +397,11 @@ First include every past question that belongs to this lecture's topic, marked [
 
 # QUIZFORGE JSON OUTPUT
 Output ONLY a raw valid JSON array with no extra text, no markdown code fences, and no headings before or after:
-[{"q": "question text", "o": ["exact correct answer", "plausible distractor 1", "plausible distractor 2", "plausible distractor 3"], "t": "Lecture heading", "e": "Proof line quoted from the lecture | Short explanation in Egyptian Arabic, including why the tempting option is wrong."}]
-(for True/False use 2 options in "o" with the correct one first).
+[{"q": "question text", "o": ["exact correct answer", "plausible distractor 1", "plausible distractor 2", "plausible distractor 3"], "t": "Lecture heading", "e": "Proof line quoted from the lecture | Short explanation in Egyptian Arabic, including why the tempting option is wrong."}]${tfOutputNote}
 
 Fields:
 - "q": The exact question text in Dr. Hanan Soliman's style (no hints, no answers). Prefix with "[PAST] " only if taken from her attached past exams.
-- "o": Array of options with the exact correct answer FIRST (4 options for MCQ, 2 options ["True","False"] or ["False","True"] for True/False). Do NOT put "a.", "b.", "c.", "d." prefixes inside "o".
+${optionsFieldLine}
 - "t": Lecture section or heading (maximum 6 words).
 - "e": Exact proof line quoted from the lecture, followed by " | ", followed by a short explanation in Egyptian Arabic including why the tempting option is wrong (and mention any slide vs. speech conflict if present).`.trim();
   }
@@ -640,9 +649,13 @@ Fields:
       const isOral = isOralBiologySubject(selectedSubject);
       const isOperative = isOperativeSubject(selectedSubject);
       const genericRow = toolbar.querySelector(".qf-tb-generic-row");
+      const qsGroup = toolbar.querySelector(".qf-tb-qs-group");
+      const tfLabelSpan = toolbar.querySelector(".qf-tb-generic-tf span");
 
       toolbar.classList.toggle("qf-subject-oral", isOral);
-      setToolbarElementVisible(genericRow, !isOral && !isOperative);
+      setToolbarElementVisible(genericRow, !isOral);
+      setToolbarElementVisible(qsGroup, !isOral && !isOperative);
+      if (tfLabelSpan) tfLabelSpan.textContent = isOperative ? "Include T/F" : "~30% T/F";
       setToolbarElementVisible(obWrap, isOral);
       setToolbarElementVisible(obAddWrap, isOral && obMode.value === "single");
     };
@@ -676,7 +689,7 @@ Fields:
             ? buildOralBiologyFinalPrompt()
             : buildOralBiologySinglePrompt(obAddComparison.checked);
       } else if (isOperativeSubject(selectedSubject)) {
-        promptText = buildOperativePrompt();
+        promptText = buildOperativePrompt(includeTF);
       } else {
         promptText = buildQuizPrompt(n, includeTF);
       }
@@ -692,7 +705,7 @@ Fields:
           const modeLabel = obMode.value === "chapter" ? "Chapter" : obMode.value === "final" ? "Mock Final" : "Single Lecture";
           setStatus(`Inserted Oral Biology (${modeLabel}) prompt.`, "qf-ok");
         } else if (isOperativeSubject(selectedSubject)) {
-          setStatus("Inserted Operative Dentistry (30-question) prompt.", "qf-ok");
+          setStatus(`Inserted Operative Dentistry (30-question${includeTF ? ", with T/F" : ", MCQ only"}) prompt.`, "qf-ok");
         } else {
           setStatus(`Inserted ${n}-question prompt${includeTF ? " (with T/F)" : ""}.`, "qf-ok");
         }

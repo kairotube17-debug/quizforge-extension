@@ -503,3 +503,15 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+## Entry 32 — Add True/False Toggle to Operative Dentistry Prompt (`content.js`)
+- **Date:** 2027-01-01
+- **Goal:** Let the user toggle True/False questions on or off for Operative Dentistry using the existing `#qf-include-tf` checkbox.
+- **Change:** Updated `buildOperativePrompt(includeTrueFalse = true)`, `syncSubjectVisibility()`, and `insertBtn` handler in `content.js`: kept `.qf-tb-generic-row` visible for Operative while hiding `.qf-tb-qs-group`, switched checkbox label to `Include T/F` for Operative (`~30% T/F` for generic), and swapped the 4 T/F items for 4 extra 4-option MCQ definition/EXCEPT questions when unchecked. Other prompts and `sw.js` untouched.
+- **Environment:** Windows PowerShell / Node.js (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax check, Operative T/F assertions, and unit tests pass.
+- **Actual:** `node --check content.js` exited 0; `OPERATIVE T/F CHECKS PASSED`; `node --test tests/*.test.js` passed (11/11).
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A
