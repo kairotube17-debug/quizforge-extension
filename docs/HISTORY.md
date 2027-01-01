@@ -515,3 +515,20 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+
+## Entry 33 — Fix Mixed Arabic/English RTL Rendering in Explanations (`v23`)
+- **Date:** 2027-01-01
+- **Goal:** Fix scrambled Arabic/English reading order, punctuation, numbers, and parentheses inside `#explanation-body` and Results `.question-explanation`.
+- **Change:**
+  1. `quizforge.js`: Added pure bidi helpers `detectTextDirection()`, `splitBidiBlocks()`, and `renderBidiBlocks()` (safe DOM creation via `textContent`, splits bilingual `|` lines while preserving pure-English `|` formulas, attaches `[PAST]`/`[NEW]` badge cleanly on first block).
+  2. `quizforge.js`: Wired `renderBidiBlocks()` into `renderExplanationPanel()` and `createExplanationElement()`.
+  3. `styles.css`: Added flex column layout on `.explanation-body, .question-explanation-content`, isolated `.bidi-block` (`is-ltr` / `is-rtl`), hairline divider between direction transitions, and `unicode-bidi: plaintext` on `.question-text`, `.missed-q`, and `.option-btn > span:last-child`.
+  4. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v23"`.
+- **Environment:** Windows PowerShell / Node.js (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax check, unit tests, and bidi assertions pass; zero changes to `content.js`; zero secrets.
+- **Actual:** `node --check quizforge.js sw.js` exited 0; `node --test tests/*.test.js` passed (11/11); bidi assertions passed (2 blocks: `ltr` then `rtl`, pure English with `|` kept as 1 `ltr` block, pure Arabic as `rtl`). Note: Playwright Chromium executable is not installed on this machine (`D:\DevCache\ms-playwright\chromium_headless_shell-1255`), so visual screenshot capture was skipped.
+- **Root Cause:** `quizforge.html` is `dir="ltr"`, so mixed English + Arabic explanations rendered as a single LTR text node.
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A

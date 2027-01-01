@@ -2039,11 +2039,76 @@
     return answerSavePromise;
   }
 
+  const ARABIC_CHAR_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/;
+  const ARABIC_CHAR_GLOBAL_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/g;
+  const LATIN_CHAR_RE = /[A-Za-z]/;
+  const LATIN_CHAR_GLOBAL_RE = /[A-Za-z]/g;
+
+  function detectTextDirection(text) {
+    const str = typeof text === "string" ? text : "";
+    const arabicMatches = str.match(ARABIC_CHAR_GLOBAL_RE);
+    const latinMatches = str.match(LATIN_CHAR_GLOBAL_RE);
+    const arabicCount = arabicMatches ? arabicMatches.length : 0;
+    const latinCount = latinMatches ? latinMatches.length : 0;
+    if (arabicCount === 0) return "ltr";
+    if (latinCount === 0) return "rtl";
+    if (arabicCount >= 3 && arabicCount >= latinCount * 0.35) return "rtl";
+    for (let i = 0; i < str.length; i += 1) {
+      const ch = str[i];
+      if (ARABIC_CHAR_RE.test(ch)) return "rtl";
+      if (LATIN_CHAR_RE.test(ch)) return "ltr";
+    }
+    return "ltr";
+  }
+
+  function splitBidiBlocks(text) {
+    const raw = typeof text === "string" ? text : "";
+    const lines = raw.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    const blocks = [];
+    for (const line of lines) {
+      if (/\s+\|\s+/.test(line)) {
+        const parts = line.split(/\s+\|\s+/).map((part) => part.trim()).filter(Boolean);
+        const hasArabicSide = parts.some((part) => ARABIC_CHAR_RE.test(part));
+        const hasLatinSide = parts.some((part) => LATIN_CHAR_RE.test(part));
+        if (parts.length > 1 && hasArabicSide && hasLatinSide) {
+          blocks.push(...parts);
+          continue;
+        }
+      }
+      blocks.push(line);
+    }
+    return blocks;
+  }
+
+  function renderBidiBlocks(container, text, { prefixBadge = null } = {}) {
+    container.replaceChildren();
+    const blocks = splitBidiBlocks(text);
+    if (!blocks.length) {
+      if (prefixBadge) container.append(prefixBadge);
+      return;
+    }
+    blocks.forEach((blockText, index) => {
+      const dir = detectTextDirection(blockText);
+      const block = document.createElement("div");
+      block.className = `bidi-block ${dir === "rtl" ? "is-rtl" : "is-ltr"}`;
+      block.setAttribute("dir", dir);
+      if (index === 0 && prefixBadge) {
+        block.append(prefixBadge, document.createTextNode(blockText));
+      } else {
+        block.textContent = blockText;
+      }
+      container.append(block);
+    });
+  }
+
   function createExplanationElement(text, className = "") {
     if (typeof text !== "string" || !text.trim()) return null;
     const explanation = document.createElement("div");
     explanation.className = `question-explanation${className ? ` ${className}` : ""}`;
-    explanation.textContent = text.trim();
+    const content = document.createElement("div");
+    content.className = "question-explanation-content";
+    renderBidiBlocks(content, text.trim());
+    explanation.append(content);
     return explanation;
   }
 
@@ -2940,14 +3005,14 @@
       els.explanationBody.textContent = "Select an answer to see the explanation.";
       els.explanationBody.classList.add("is-muted");
     } else if (explanation) {
-      const match = explanation.match(/^\[(PAST|NEW)\]\s*(.*)$/);
+      const match = explanation.match(/^\[(PAST|NEW)\]\s*(.*)$/s);
       if (match) {
         const badge = document.createElement("span");
         badge.className = `explanation-badge ${match[1].toLowerCase()}`;
         badge.textContent = `[${match[1]}]`;
-        els.explanationBody.append(badge, document.createTextNode(match[2]));
+        renderBidiBlocks(els.explanationBody, match[2], { prefixBadge: badge });
       } else {
-        els.explanationBody.textContent = explanation;
+        renderBidiBlocks(els.explanationBody, explanation);
       }
     } else if (!isEssay && answered) {
       els.explanationBody.textContent = "No explanation is available for this question.";

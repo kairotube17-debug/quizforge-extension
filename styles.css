@@ -1461,7 +1461,39 @@ body:has(.modal-backdrop:not(.hidden)) { overflow: hidden; }
 .explanation-status.is-wrong { border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger-text); }
 .explanation-status.is-comparison { border-color: var(--primary-soft-border); background: var(--primary-soft); color: var(--accent-text); }
 .explanation-divider { height: 1px; margin: 14px 0; background: var(--border-subtle); }
-.explanation-body { color: var(--text); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; white-space: pre-line; }
+.explanation-body { color: var(--text); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+.explanation-body,
+.question-explanation-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  white-space: normal;
+}
+.bidi-block {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  unicode-bidi: isolate;
+}
+.bidi-block.is-ltr {
+  direction: ltr;
+  text-align: left;
+}
+.bidi-block.is-rtl {
+  direction: rtl;
+  text-align: right;
+  line-height: 1.75;
+}
+.bidi-block + .bidi-block.is-rtl,
+.bidi-block.is-rtl + .bidi-block.is-ltr {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+.question-text,
+.missed-q,
+.option-btn > span:last-child {
+  unicode-bidi: plaintext;
+}
 .explanation-body.is-muted { color: var(--text-muted); font-size: 13px; }
 .explanation-topic { margin-top: 14px; color: var(--text-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .explanation-badge {
