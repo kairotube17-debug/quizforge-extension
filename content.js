@@ -323,6 +323,7 @@ You are Dr. Hanan Soliman, writing the MCQ section of her Operative Dentistry ex
 
 # SOURCE
 The attached lecture is your ONLY source of facts. It includes slide content and notes from her recording ("Doctor's Emphasis", "تعديل", "سؤال امتحان", "مهم", "ناخد بالنا").
+- Diagrams & images rule: Do NOT create questions from labels, text, or details inside diagrams, figures, or drawings UNLESS the doctor explicitly said in the recording that the diagram is included or mentioned that specific fact in her recording.
 
 # HER REAL QUESTIONS (copy the style, wording and difficulty)
 

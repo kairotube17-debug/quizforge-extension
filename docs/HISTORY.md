@@ -532,3 +532,15 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+## Entry 33 — Add Diagrams/Images Rule to Operative Dentistry Prompt (`content.js`)
+- **Date:** 2027-01-01
+- **Goal:** Prevent the Operative Dentistry prompt from generating questions based on labels/details inside diagrams or drawings unless explicitly included or mentioned in the doctor's recording.
+- **Change:** Added a single `Diagrams & images rule` line under `# SOURCE` inside `buildOperativePrompt()` in `content.js`. All other prompts and `sw.js` untouched.
+- **Environment:** Windows PowerShell / Node.js (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax check and unit tests pass.
+- **Actual:** `node --check content.js` exited 0; `node --test tests/*.test.js` passed (11/11).
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A
