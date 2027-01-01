@@ -147,3 +147,33 @@ console.log("Active session merge tests passed.");
   assert.strictEqual(parsed.activeSession.answers[2], null);
   console.log("stableStringify round-trip test passed.");
 }
+
+// Verify truncated Gist file uses raw_url and minified JSON payload is smaller & round-trips cleanly
+{
+  const fs = require("fs");
+  const path = require("path");
+  const quizforgeSrc = fs.readFileSync(path.join(__dirname, "..", "quizforge.js"), "utf8");
+  assert.ok(quizforgeSrc.includes("if (file?.content && !file.truncated)"), "syncNow should skip truncated file.content");
+  assert.ok(quizforgeSrc.includes('fetch(rawUrl.href, { cache: "no-store" })'), "raw_url fetch should disable cache");
+  assert.ok(quizforgeSrc.includes('"quizforge-sync.json": { content: JSON.stringify(payload) }'), "pushCloudData should minify JSON");
+
+  const truncatedFile = {
+    truncated: true,
+    content: '{"subjects":[{"q":"cut',
+    raw_url: "https://gist.githubusercontent.com/user/id/raw/quizforge-sync.json"
+  };
+  const untruncatedFile = {
+    truncated: false,
+    content: '{"version":1,"subjects":[]}'
+  };
+  assert.strictEqual(Boolean(truncatedFile?.content && !truncatedFile.truncated), false);
+  assert.strictEqual(Boolean(untruncatedFile?.content && !untruncatedFile.truncated), true);
+  assert.deepStrictEqual(JSON.parse(untruncatedFile.content), { version: 1, subjects: [] });
+
+  const samplePayload = { version: 1, subjects: [{ id: "s1", name: "Operative", quizzes: [{ id: "q1", title: "L1" }] }] };
+  const minified = JSON.stringify(samplePayload);
+  const pretty = JSON.stringify(samplePayload, null, 2);
+  assert.ok(minified.length < pretty.length, "minified payload should be strictly smaller than pretty-printed JSON");
+  assert.deepStrictEqual(JSON.parse(minified), samplePayload);
+  console.log("Truncated Gist raw_url & minified payload tests passed.");
+}

@@ -1770,7 +1770,7 @@
       headers: { ...getCloudSyncHeaders(token), "Content-Type": "application/json" },
       body: JSON.stringify({
         files: {
-          "quizforge-sync.json": { content: JSON.stringify(payload, null, 2) }
+          "quizforge-sync.json": { content: JSON.stringify(payload) }
         }
       })
     });
@@ -1799,17 +1799,28 @@
         if (!response.ok) throw new Error(`GitHub Gist fetch failed (${response.status}).`);
         const gist = await response.json();
         const file = gist.files?.["quizforge-sync.json"];
-        let remoteData = { version: 1, subjects: [] };
-        if (file?.content) {
-          remoteData = JSON.parse(file.content);
-        } else if (file?.raw_url) {
-          const rawUrl = new URL(file.raw_url);
+        const fetchRawGistFile = async (rawUrlString) => {
+          const rawUrl = new URL(rawUrlString);
           if (rawUrl.protocol !== "https:" || rawUrl.hostname !== "gist.githubusercontent.com") {
             throw new Error("GitHub returned an unexpected Gist file URL.");
           }
-          const rawResponse = await fetch(rawUrl.href);
+          const rawResponse = await fetch(rawUrl.href, { cache: "no-store" });
           if (!rawResponse.ok) throw new Error(`GitHub Gist file fetch failed (${rawResponse.status}).`);
-          remoteData = JSON.parse(await rawResponse.text());
+          return JSON.parse(await rawResponse.text());
+        };
+        let remoteData = { version: 1, subjects: [] };
+        if (file?.content && !file.truncated) {
+          try {
+            remoteData = JSON.parse(file.content);
+          } catch (error) {
+            if (error instanceof SyntaxError && file?.raw_url) {
+              remoteData = await fetchRawGistFile(file.raw_url);
+            } else {
+              throw error;
+            }
+          }
+        } else if (file?.raw_url) {
+          remoteData = await fetchRawGistFile(file.raw_url);
         }
 
         if (!state.syncClientId) {

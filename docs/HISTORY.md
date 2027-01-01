@@ -487,3 +487,19 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+## Entry 31 — Handle Truncated GitHub Gist Content & Minify Sync Payload (`v22`)
+- **Date:** 2027-01-01
+- **Goal:** Fix `Sync Error: Unterminated string in JSON at position 915444` caused by GitHub Gist API truncating `file.content` around 1 MB (`file.truncated = true`).
+- **Change:**
+  1. `quizforge.js` (`syncNow`): Checked `file?.content && !file.truncated` before parsing `file.content`; fetched `file.raw_url` with `{ cache: "no-store" }` (no `Authorization` header) when truncated or as a `SyntaxError` fallback.
+  2. `quizforge.js` (`pushCloudData`): Switched `JSON.stringify(payload, null, 2)` to minified `JSON.stringify(payload)` to shrink sync payload size.
+  3. `tests/sync-merge.test.js`: Added assertions covering `truncated: true`, `truncated: false`, `cache: "no-store"`, and minified JSON round-trip.
+  4. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v22"`.
+- **Environment:** Windows PowerShell / Node.js (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax checks and unit tests pass; zero secrets; zero changes to `content.js`.
+- **Actual:** `node --check quizforge.js sync-merge.js sw.js` exited 0; `node --test tests/*.test.js` passed.
+- **Root Cause:** GitHub Gist GET API truncated `file.content` at ~1 MB with `file.truncated = true`, and `syncNow()` parsed `file.content` directly without checking `!file.truncated`.
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A
