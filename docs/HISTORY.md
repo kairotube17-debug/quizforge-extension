@@ -597,3 +597,19 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+## Entry 37 — Enforce Strict `wrongBank` Parity with Surviving `lectureMissed` (`v27`)
+- **Date:** 2027-01-01
+- **Goal:** Fix `Operative` showing `44` in `Wrong-Answer Bank` while surviving `lectureMissed` totals `34` (`11 + 11 + 9 + 3`).
+- **Change:**
+  1. `core-state.js` (`reconcileSubject`): Added Invariant 5 after pruning `lectureMissed` (Invariants 2 & 3) — builds `allActiveMissedKeys` (plus empty-`o` text fallback) and keeps `wrongBank` items only if present in surviving `lectureMissed`. Stamps `masteredQuestions` when `stampTombstones: true`; drops deterministically without mutating timestamps when `stampTombstones: false`.
+  2. `quizforge.js` (`recordQuestionAnswer`): Derived fallback `resolvedLectureKey` from `session.title` if `session.lectureKey` is missing so newly missed questions in tracked quizzes always write to both `wrongBank` and `lectureMissed`.
+  3. `tests/core-invariants.test.js`: Added test #9 reproducing the exact `Operative` `44 -> 34` case (10 extra `Lecture 8` items in surviving quizzes), verifying `masteredQuestions` stamping and idempotence; updated test #7 legacy fixture to include backing `lectureMissed`.
+  4. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v27"`.
+- **Environment:** Windows PowerShell / Node.js v26.13.0 (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax check and all unit tests pass; zero changes to `content.js`, `styles.css`, or `streak-animations.*`.
+- **Actual:** `node --check core-state.js sync-merge.js quizforge.js sw.js` exited 0; `node --test tests/*.test.js` passed (24/24).
+- **Root Cause:** The 10 extra `Lecture 8` items existed in surviving quizzes so Invariant 2 retained them in `wrongBank` even though they were absent from `lectureMissed["lecture 8"]`.
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A

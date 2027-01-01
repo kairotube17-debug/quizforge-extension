@@ -3651,9 +3651,11 @@
       return;
     }
 
-    if (!question.isCorrect && session.lectureKey &&
+    const resolvedLectureKey = session.lectureKey ||
+      (session.title ? normalizeLectureTitle(cleanLectureTitle(session.title)) : "");
+    if (!question.isCorrect && resolvedLectureKey &&
       (session.mode === "normal" || session.mode === "practice")) {
-      addLectureMissedQuestion(subject, session.lectureKey, question, now);
+      addLectureMissedQuestion(subject, resolvedLectureKey, question, now);
     }
 
     const questionId = getWrongBankQuestionId({ type: question.type, q: question.q, o: question.originalO });

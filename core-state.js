@@ -278,6 +278,39 @@
       if (kept.length > 0) nextLectureMissed[groupKey] = kept;
     }
 
+    // Invariant 5: strict parity — wrongBank contains ONLY items present in surviving lectureMissed
+    const allActiveMissedKeys = new Set();
+    const allActiveMissedTextKeys = new Set();
+    for (const items of Object.values(nextLectureMissed)) {
+      for (const rawItem of Array.isArray(items) ? items : []) {
+        const item = h.repairTrueFalseItem(rawItem);
+        const missedKey = h.getLectureMissedQuestionKey(item);
+        const wrongKey = h.getWrongBankQuestionId(item);
+        if (missedKey) allActiveMissedKeys.add(missedKey);
+        if (wrongKey) allActiveMissedKeys.add(wrongKey);
+        const textKey = h.normalizeQuestionText(h.stripTfPrefix(item?.q));
+        if (textKey) allActiveMissedTextKeys.add(textKey);
+      }
+    }
+
+    const parityWrongBank = [];
+    for (const rawItem of nextWrongBank) {
+      const item = h.repairTrueFalseItem(rawItem);
+      const wrongKey = h.getWrongBankQuestionId(item);
+      const missedKey = h.getLectureMissedQuestionKey(item);
+      const textKey = h.normalizeQuestionText(h.stripTfPrefix(item?.q));
+      const hasEmptyOptions = !Array.isArray(item?.o) || item.o.length === 0;
+      const inActiveMissed = allActiveMissedKeys.has(missedKey) ||
+        allActiveMissedKeys.has(wrongKey) ||
+        (hasEmptyOptions && Boolean(textKey) && allActiveMissedTextKeys.has(textKey));
+      if (inActiveMissed) {
+        parityWrongBank.push(rawItem);
+      } else {
+        removedWrongCount += 1;
+        stampOrphan(item);
+      }
+    }
+
     const quizzesChanged = survivingQuizzes.length !== rawQuizzes.length;
     if (!quizzesChanged && removedWrongCount === 0 && removedMissedCount === 0 && !stampedAny) {
       return { subject: safeSubject, removedWrongCount: 0, removedMissedCount: 0 };
@@ -287,7 +320,7 @@
       subject: {
         ...safeSubject,
         quizzes: survivingQuizzes,
-        wrongBank: nextWrongBank,
+        wrongBank: parityWrongBank,
         lectureMissed: nextLectureMissed,
         ...(stampTombstones ? { masteredQuestions: nextMasteredQuestions } : {})
       },

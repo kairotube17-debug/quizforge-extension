@@ -266,7 +266,7 @@ test("7. Legacy compatibility: old quizforge-sync.json missing activeSessionUpda
       name: "Anatomy",
       quizzes: [{ id: "legacy-q1", title: "Head and Neck", questions: [q1] }],
       wrongBank: [{ q: q1.q, o: q1.o, a: 0 }],
-      lectureMissed: {}
+      lectureMissed: { "head and neck": [{ q: q1.q, o: q1.o, a: 0 }] }
     }],
     activeSession: {
       subjectId: "subj-legacy",
@@ -310,4 +310,65 @@ test("8. retry and lecture-missed activeSessions invalidate when their backing w
     ),
     false
   );
+});
+
+test("9. Invariant 5: Operative parity drops wrongBank from 44 to 34 when 10 extra items exist in surviving Lecture 8 quizzes", () => {
+  const makeBatch = (prefix, count) =>
+    Array.from({ length: count }, (_, i) => makeQuestion(`${prefix} Q${i + 1}?`));
+
+  const l1Missed = makeBatch("L1", 11);
+  const l2Missed = makeBatch("L2", 11);
+  const l3Missed = makeBatch("L3", 9);
+  const l8Missed = makeBatch("L8M", 3);
+  const l8Extra = makeBatch("L8X", 10);
+  const active34 = [...l1Missed, ...l2Missed, ...l3Missed, ...l8Missed];
+  const now = 88000;
+
+  const state = {
+    subjects: [{
+      id: "subj-op",
+      name: "Operative Dentistry",
+      quizzes: [
+        { id: "q-l1", title: "Lecture 1", questions: l1Missed },
+        { id: "q-l2", title: "Lecture 2", questions: l2Missed },
+        { id: "q-l3", title: "Lecture 3", questions: l3Missed },
+        { id: "q-l8a", title: "Lecture 8 — Quiz 1", questions: [...l8Missed, ...l8Extra.slice(0, 5)] },
+        { id: "q-l8b", title: "Lecture 8 — Quiz 2", questions: l8Extra.slice(5) }
+      ],
+      wrongBank: [...active34, ...l8Extra].map((q) => ({ ...q, streak: 0, updatedAt: 1000 })),
+      lectureMissed: {
+        "lecture 1": l1Missed.map((q) => ({ ...q, streak: 0, updatedAt: 1000 })),
+        "lecture 2": l2Missed.map((q) => ({ ...q, streak: 0, updatedAt: 1000 })),
+        "lecture 3": l3Missed.map((q) => ({ ...q, streak: 0, updatedAt: 1000 })),
+        "lecture 8": l8Missed.map((q) => ({ ...q, streak: 0, updatedAt: 1000 }))
+      },
+      masteredQuestions: {}
+    }],
+    deletedQuizIds: {},
+    deletedSubjectIds: {},
+    activeSession: null,
+    activeSessionUpdatedAt: 0
+  };
+
+  assert.equal(state.subjects[0].wrongBank.length, 44);
+  const pass1 = reconcileAppState(state, {}, { now, stampTombstones: true });
+  assert.equal(pass1.subjects[0].wrongBank.length, 34);
+  assert.equal(pass1.stats.removedWrongCount, 10);
+  for (const extra of l8Extra) {
+    assert.equal(pass1.subjects[0].masteredQuestions[getWrongKey(extra)], now);
+  }
+
+  const pass2 = reconcileAppState(
+    {
+      subjects: pass1.subjects,
+      deletedQuizIds: {},
+      deletedSubjectIds: {},
+      activeSession: pass1.activeSession,
+      activeSessionUpdatedAt: pass1.activeSessionUpdatedAt
+    },
+    {},
+    { now: now + 5000, stampTombstones: true }
+  );
+  assert.deepEqual(pass2.subjects, pass1.subjects);
+  assert.equal(pass2.stats.removedWrongCount, 0);
 });
