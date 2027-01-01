@@ -470,3 +470,20 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+## Entry 30 — Fix `stableStringify()`, `raw_url` CORS Headers & `Sync Error` Observability (`v21`)
+- **Date:** 2027-01-01
+- **Goal:** Diagnose and fix `Sync Error` causes in `quizforge.js` and expose safe, redacted error diagnostics without touching `content.js`.
+- **Change:**
+  1. `quizforge.js`: Fixed `stableStringify()` to omit `undefined`/function/symbol object keys and serialize `undefined` array elements as `null` (matching `JSON.stringify`).
+  2. `quizforge.js`: Removed `getCloudSyncHeaders(githubToken)` from the `gist.githubusercontent.com` `raw_url` fetch to avoid CORS header rejections.
+  3. `quizforge.js`: Added `lastSyncError`, `sanitizeSyncErrorMessage()` (redacts `githubToken`/`gistId`), `console.error("QuizForge sync error:", message)`, `els.cloudSyncStatus.title` tooltip on `"Sync Error"` (cleared otherwise), and manual-click toast (`syncNow({ manual: true })`).
+  4. `tests/sync-merge.test.js`: Added `stableStringify()` + `JSON.parse()` round-trip test with `undefined` fields and array elements.
+  5. `sw.js`: Bumped `CACHE_NAME` to `"quizforge-pwa-v21"`.
+- **Environment:** Windows PowerShell / Node.js (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax checks and unit tests pass with zero secrets and zero changes to `content.js`.
+- **Actual:** `node --check quizforge.js sync-merge.js sw.js` exited 0; `node --test tests/*.test.js` passed (11/11 + `stableStringify` round-trip).
+- **Root Cause:** `stableStringify()` emitted invalid `undefined` values instead of matching `JSON.stringify`; `raw_url` fetch sent API headers to `gist.githubusercontent.com`; `catch {}` swallowed sync error messages silently.
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A

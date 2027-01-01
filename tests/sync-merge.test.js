@@ -121,3 +121,29 @@ assert.equal(res6.activeSession, null);
 assert.equal(res6.activeSessionUpdatedAt, 0);
 
 console.log("Active session merge tests passed.");
+
+// Verify stableStringify handles undefined object fields and array entries like JSON.stringify
+{
+  const fs = require("fs");
+  const path = require("path");
+  const quizforgeSrc = fs.readFileSync(path.join(__dirname, "..", "quizforge.js"), "utf8");
+  const match = quizforgeSrc.match(/function stableStringify\(value\)\s*\{[\s\S]*?\n  \}/);
+  assert.ok(match, "stableStringify should exist in quizforge.js");
+  const stableStringify = new Function("return " + match[0])();
+  const sample = {
+    version: 1,
+    activeSessionUpdatedAt: 1000,
+    activeSession: {
+      subjectId: "s1",
+      questions: [{ q: "Q1", type: "mcq", o: ["A", "B", undefined], extra: undefined }],
+      answers: [null, "draft essay", undefined],
+      optionalField: undefined
+    }
+  };
+  const serialized = stableStringify(sample);
+  const parsed = JSON.parse(serialized);
+  assert.deepStrictEqual(parsed, JSON.parse(JSON.stringify(sample)));
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(parsed.activeSession, "optionalField"), false);
+  assert.strictEqual(parsed.activeSession.answers[2], null);
+  console.log("stableStringify round-trip test passed.");
+}

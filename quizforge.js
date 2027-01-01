@@ -1721,16 +1721,38 @@
   }
 
   function stableStringify(value) {
-    if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+    if (Array.isArray(value)) {
+      return `[${value.map((item) => (item === undefined || typeof item === "function" || typeof item === "symbol" ? "null" : stableStringify(item))).join(",")}]`;
+    }
     if (value && typeof value === "object") {
-      return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(",")}}`;
+      return `{${Object.keys(value)
+        .sort()
+        .filter((key) => value[key] !== undefined && typeof value[key] !== "function" && typeof value[key] !== "symbol")
+        .map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`)
+        .join(",")}}`;
     }
     return JSON.stringify(value);
   }
 
-  function setCloudSyncStatus(status) {
+  let lastSyncError = "";
+
+  function sanitizeSyncErrorMessage(message) {
+    let text = String(message || "Unknown sync error");
+    if (state.githubToken) text = text.split(state.githubToken).join("[redacted]");
+    if (state.gistId) text = text.split(state.gistId).join("[redacted]");
+    return text;
+  }
+
+  function setCloudSyncStatus(status, errorMessage = "") {
     els.cloudSyncStatus.textContent = status;
     els.cloudSyncStatus.dataset.status = status.toLowerCase().replace(/\s+/g, "-");
+    if (status === "Sync Error") {
+      lastSyncError = sanitizeSyncErrorMessage(errorMessage || lastSyncError || "Unknown sync error");
+      els.cloudSyncStatus.title = lastSyncError;
+    } else {
+      lastSyncError = "";
+      els.cloudSyncStatus.title = "";
+    }
   }
 
   function getCloudSyncHeaders(token = state.githubToken) {
@@ -1755,7 +1777,8 @@
     if (!response.ok) throw new Error(`GitHub Gist update failed (${response.status}).`);
   }
 
-  async function syncNow() {
+  async function syncNow(options = {}) {
+    const manual = Boolean(options && typeof options === "object" && options.manual);
     if (!state.gistId || !state.githubToken) {
       setCloudSyncStatus("Local Only");
       return false;
@@ -1784,7 +1807,7 @@
           if (rawUrl.protocol !== "https:" || rawUrl.hostname !== "gist.githubusercontent.com") {
             throw new Error("GitHub returned an unexpected Gist file URL.");
           }
-          const rawResponse = await fetch(rawUrl.href, { headers: getCloudSyncHeaders(githubToken) });
+          const rawResponse = await fetch(rawUrl.href);
           if (!rawResponse.ok) throw new Error(`GitHub Gist file fetch failed (${rawResponse.status}).`);
           remoteData = JSON.parse(await rawResponse.text());
         }
@@ -1872,14 +1895,18 @@
         lastSyncAt = Date.now();
         setCloudSyncStatus("Synced");
         return true;
-      } catch {
-        setCloudSyncStatus("Sync Error");
+      } catch (error) {
+        const message = sanitizeSyncErrorMessage(error?.message || "Unknown sync error");
+        lastSyncError = message;
+        console.error("QuizForge sync error:", message);
+        setCloudSyncStatus("Sync Error", message);
+        if (manual) showToast(`Sync failed: ${message}`);
         return false;
       } finally {
         syncPromise = null;
         if (syncAgainRequested) {
           syncAgainRequested = false;
-          setTimeout(syncNow, 0);
+          setTimeout(() => syncNow(), 0);
         }
       }
     })();
@@ -4127,7 +4154,7 @@ ${JSON.stringify(selected, null, 2)}`;
       }
     });
     els.copyBoosterPromptBtn.addEventListener("click", copyBoosterPrompt);
-    els.cloudSyncStatus.addEventListener("click", syncNow);
+    els.cloudSyncStatus.addEventListener("click", () => syncNow({ manual: true }));
     els.saveCloudSyncBtn.addEventListener("click", saveCloudSyncSettings);
     document.addEventListener("visibilitychange", () => {
       if (document.hidden && autoPushTimer) {
