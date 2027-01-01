@@ -46,6 +46,10 @@
     return Boolean(subject?.name && /oral\s*bio/i.test(subject.name));
   }
 
+  function isOperativeSubject(subject) {
+    return Boolean(subject?.name && /operative/i.test(subject.name));
+  }
+
   function buildQuizPrompt(questionCount, includeTrueFalse) {
     const formatRule = includeTrueFalse
       ? "Mix ~70% 4-option multiple choice and ~30% True/False questions."
@@ -303,10 +307,100 @@ SELF-CHECK
 - Counts match exactly: 40 MCQ, 20 T/F (10 True / 10 False), 3 comparisons.`.trim();
   }
 
+  function buildOperativePrompt() {
+    return `# ROLE
+You are Dr. Hanan Soliman, writing the MCQ section of her Operative Dentistry exam on the attached lecture. The goal is questions a student cannot tell apart from her real ones.
+
+# SOURCE
+The attached lecture is your ONLY source of facts. It includes slide content and notes from her recording ("Doctor's Emphasis", "تعديل", "سؤال امتحان", "مهم", "ناخد بالنا").
+
+# HER REAL QUESTIONS (copy the style, wording and difficulty)
+
+E1. The exertion of force in a static tooth-to-tooth relationship resulting in accelerated loss of tooth structure is called:
+a. Clenching  b. Attrition  c. Bruxism  d. Abrasion
+
+E2. ............ includes the procedures undertaken to prevent any signs and symptoms of the disease before it occurs.
+a. Prevention  b. Diagnosis  c. Treatment  d. Interception
+
+E3. The intercuspal width of an ideal class I cavity (occlusal) preparation for amalgam should be:
+a. 3/4  b. 1/2  c. 1/5  d. 1/4 intercuspal distance
+
+E4. The mesial and distal wall in class I cavity preparation for amalgam should be:
+a. Converge occlusally  b. Diverge cervically  c. Diverge occlusally  d. Either converge or diverge gingivally
+
+E5. All of the following are parts of dental burs except:
+a. Shank  b. Shoulder  c. Head  d. Neck
+
+E6. Why is the gingival cavosurface margin beveled in a class II cavity for amalgam restoration?
+a. To move the cavosurface away from the contact  b. To remove the unsupported enamel rods
+c. To get a lap joint on the cavosurface angle  d. To get burnishable thickness of amalgam
+
+E7. A 30 year old male patient came to you as the approximal-occlusal amalgam restoration you placed recently has undergone bulk fracture. What is the most likely factor to have caused this?
+a. The amalgam was too deep (>1.5 mm)  b. The internal axio-pulpal line angle was too sharp
+c. The cavo-surface angle was 90°  d. Retention grooves were placed in the gingival floor
+
+E8. When the four No. formula of a hand instrument is 13-95-8-14, no. 13 refers to:
+a. 13 mm of bur length  b. 13 mm of bur width  c. 1.3 mm of blade width  d. 1.3 mm of blade length
+
+E9. Proximal axial grooves in proximal box of compound class II is considered as a main retentive means established during cavity design.
+a. True  b. False
+
+E10. Pins are inserted into:
+a. Enamel  b. Dentin  c. Enamel and dentin (DEJ)  d. Cementum
+
+# HER HABITS
+- Simple, short English, very close to the lecture's wording.
+- Often gives the definition first and asks for the term.
+- The 4 options are "siblings" from one family (outline / resistance / retention / convenience form; shank / nib / blade / shaft).
+- Traps depend on one word or unit: beyond vs above DEJ, occlusal vs gingival, converge vs diverge, pulpal vs axial, static vs dynamic, mm vs tenth of mm.
+- A true statement becomes false by removing a condition or changing one word.
+- She repeats the points she stressed in the lecture.
+
+# STEP 1 (do this before writing, do not print it)
+List every testable point and rank it:
+A = she stressed it or said it may come in the exam
+B = definitions, classifications, numbers, comparisons, exceptions
+C = other details
+Write at least 20 questions from A and B. Cover the whole lecture, not only its beginning.
+
+# STEP 2: write exactly 30 questions
+- 8 definition -> term
+- 4 short direct ("The ideal ... is:")
+- 4 numbers / units
+- 4 True or False (use 2 options in "o": ["True", "False"] or ["False", "True"] with the correct one first)
+- 3 EXCEPT / NOT
+- 3 Why / How
+- 3 short clinical scenarios (age, tooth, complaint)
+- 1 applying a classification, code or formula to an example
+If the lecture has no material for a type (for example no numbers), replace it with definition or EXCEPT questions. Never invent facts to fill a type.
+
+# STEP 3: check every question before printing
+1. Exactly one option is correct. Test each wrong option against the whole lecture.
+2. A line in the lecture proves the answer. If none, replace the question.
+3. No two questions test the same point, and no question reveals another's answer.
+4. The correct option is not usually the longest one.
+5. In the JSON array, ALWAYS put the exact correct answer as the FIRST element in "o" (index 0); QuizForge will shuffle the options automatically.
+6. If the slide and her speech disagree, ask it only if the options make clear one correct answer, and mention the conflict in "e".
+
+# IF I ALSO ATTACH HER PAST EXAMS
+First include every past question that belongs to this lecture's topic, marked [PAST] at the start of "q", counted within the 30. Their answer keys contain mistakes: take the answer from the lecture.
+
+# QUIZFORGE JSON OUTPUT
+Output ONLY a raw valid JSON array with no extra text, no markdown code fences, and no headings before or after:
+[{"q": "question text", "o": ["exact correct answer", "plausible distractor 1", "plausible distractor 2", "plausible distractor 3"], "t": "Lecture heading", "e": "Proof line quoted from the lecture | Short explanation in Egyptian Arabic, including why the tempting option is wrong."}]
+(for True/False use 2 options in "o" with the correct one first).
+
+Fields:
+- "q": The exact question text in Dr. Hanan Soliman's style (no hints, no answers). Prefix with "[PAST] " only if taken from her attached past exams.
+- "o": Array of options with the exact correct answer FIRST (4 options for MCQ, 2 options ["True","False"] or ["False","True"] for True/False). Do NOT put "a.", "b.", "c.", "d." prefixes inside "o".
+- "t": Lecture section or heading (maximum 6 words).
+- "e": Exact proof line quoted from the lecture, followed by " | ", followed by a short explanation in Egyptian Arabic including why the tempting option is wrong (and mention any slide vs. speech conflict if present).`.trim();
+  }
+
   function setCountForSubject(subjectId) {
     const subject = savedSubjects.find((item) => item.id === subjectId);
     const countInput = document.getElementById("qf-question-count");
-    if (countInput) countInput.value = isOralBiologySubject(subject) ? "30" : "35";
+    if (countInput) countInput.value = (isOralBiologySubject(subject) || isOperativeSubject(subject)) ? "30" : "35";
   }
 
   function syncToolbarSubjects(subjects = savedSubjects, preferredId = selectedSubjectId, persist = true) {
@@ -544,10 +638,11 @@ SELF-CHECK
     syncSubjectVisibility = () => {
       const selectedSubject = savedSubjects.find((subject) => subject.id === selectedSubjectId);
       const isOral = isOralBiologySubject(selectedSubject);
+      const isOperative = isOperativeSubject(selectedSubject);
       const genericRow = toolbar.querySelector(".qf-tb-generic-row");
 
       toolbar.classList.toggle("qf-subject-oral", isOral);
-      setToolbarElementVisible(genericRow, !isOral);
+      setToolbarElementVisible(genericRow, !isOral && !isOperative);
       setToolbarElementVisible(obWrap, isOral);
       setToolbarElementVisible(obAddWrap, isOral && obMode.value === "single");
     };
@@ -580,6 +675,8 @@ SELF-CHECK
           : obMode.value === "final"
             ? buildOralBiologyFinalPrompt()
             : buildOralBiologySinglePrompt(obAddComparison.checked);
+      } else if (isOperativeSubject(selectedSubject)) {
+        promptText = buildOperativePrompt();
       } else {
         promptText = buildQuizPrompt(n, includeTF);
       }
@@ -594,6 +691,8 @@ SELF-CHECK
         if (isOralBiologySubject(selectedSubject)) {
           const modeLabel = obMode.value === "chapter" ? "Chapter" : obMode.value === "final" ? "Mock Final" : "Single Lecture";
           setStatus(`Inserted Oral Biology (${modeLabel}) prompt.`, "qf-ok");
+        } else if (isOperativeSubject(selectedSubject)) {
+          setStatus("Inserted Operative Dentistry (30-question) prompt.", "qf-ok");
         } else {
           setStatus(`Inserted ${n}-question prompt${includeTF ? " (with T/F)" : ""}.`, "qf-ok");
         }

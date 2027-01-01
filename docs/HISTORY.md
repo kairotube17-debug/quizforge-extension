@@ -458,3 +458,15 @@
 - **Status:** `Success`
 - **Commit:** `HEAD`
 - **What Must Change Before Retrying:** N/A
+
+## Entry 29 — Dedicated Operative Dentistry Prompt (`content.js`)
+- **Date:** 2027-01-01
+- **Goal:** Add Dr. Hanan Soliman's Operative Dentistry 30-question JSON prompt exclusively for Operative Dentistry subjects without touching any other subject prompts.
+- **Change:** Added `isOperativeSubject(subject)` (`/operative/i`) and `buildOperativePrompt()` in `content.js`, hid `.qf-tb-generic-row` for Operative, defaulted count to `30`, and routed `insertBtn` clicks for Operative to `buildOperativePrompt()`. Oral Biology prompts, generic `buildQuizPrompt()`, `NEW_VARIANT_PROMPT`, and `sw.js` untouched.
+- **Environment:** Windows PowerShell / Node.js (`D:\Ai Projects\QuizForge\quizforge-extension`).
+- **Expected:** Syntax check and unit tests pass with zero changes to other prompts.
+- **Actual:** `node --check content.js` exited 0; `node --test tests/*.test.js` passed (11/11).
+- **Root Cause:** N/A
+- **Status:** `Success`
+- **Commit:** `HEAD`
+- **What Must Change Before Retrying:** N/A
